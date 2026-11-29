@@ -2,6 +2,57 @@
 import "dotenv/config";
 import { config as dotenvConfig } from "dotenv";
 import express from "express";
+
+// src/utils/emailPipeline.ts
+var ITALIAN_PEC_DOMAINS = [
+  "pec.it",
+  "legalmail.it",
+  "postecert.it",
+  "arubapec.it",
+  "pec.aruba.it",
+  "cert.legalmail.it"
+];
+var SYSTEM_NOISE_PATTERNS = [
+  "webseite_kontakt",
+  "applikation",
+  "noreply",
+  "no-reply",
+  "donotreply",
+  "sentry",
+  "mailer-daemon",
+  "postmaster"
+];
+var GENERIC_ROLE_REGEX = /^(info|sales|contact|support|admin|office|hello|hr|hrm|export|import|inquiry|inquiries|accounts|accounting|billing|marketing|ir|investor|international|aftersales|acquisti|achizitii|finance|legal|press|media|jobs|careers|team|service|help|mail|webmaster|postmaster)([._-]?[a-z0-9]{0,12})?$/i;
+function decodeRawTextForEmails(raw) {
+  if (!raw) return "";
+  let text = raw.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16))).replace(/&#64;|&#x40;/gi, "@").replace(/&#46;|&#x2e;/gi, ".").replace(/&nbsp;|&amp;|&lt;|&gt;|&quot;/gi, " ").replace(/%20/gi, " ");
+  try {
+    text = decodeURIComponent(text);
+  } catch {
+  }
+  return text.replace(/[<>"'\\;,()[\]{}]/g, " ");
+}
+function sanitizeAndFilterEmail(email) {
+  if (!email) return null;
+  let cleaned = email.trim().toLowerCase().replace(/^(mailto:|email\.|mail\.|%20|u003e|u003c)+/gi, "").replace(/[.,;:!?)]+$/, "").trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleaned)) return null;
+  const [localPart, domain] = cleaned.split("@");
+  if (!localPart || !domain) return null;
+  if (/^[0-9a-f]{16,}$/i.test(localPart)) return null;
+  if (SYSTEM_NOISE_PATTERNS.some((p) => localPart.includes(p))) return null;
+  if (localPart.length > 35 && (localPart.match(/_/g) || []).length >= 3) return null;
+  if (ITALIAN_PEC_DOMAINS.some((pec) => domain === pec || domain.endsWith("." + pec))) {
+    return null;
+  }
+  return cleaned;
+}
+function isGenericRoleEmail(email) {
+  if (!email) return false;
+  const [localPart = ""] = email.trim().toLowerCase().split("@");
+  return GENERIC_ROLE_REGEX.test(localPart);
+}
+
+// server.ts
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
@@ -422,7 +473,7 @@ function classifyAndSanitizeEmail(rawEmail, verifiedDomain, siteEmails, personNa
       return { email: `${parts[0]}.${parts[parts.length - 1]}@${verifiedDomain}`, type: "PATTERN" };
     }
   }
-  return { email: "Not publicly listed", type: "UNAVAILABLE", verificationStatus: "INVALID" };
+  return { email: "Not publicly listed", type: "UNAVAILABLE" };
 }
 function sanitizeSourceUrl(rawUrl, verifiedDomain) {
   if (typeof rawUrl === "string") {
@@ -520,6 +571,50 @@ async function resolveDnsHost(domain) {
     return false;
   }
 }
+async function verifyMXRecord(domain) {
+  try {
+    const res = await fetch(
+      `https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=MX`,
+      { signal: AbortSignal.timeout(4e3) }
+    );
+    if (!res.ok) return "INVALID";
+    const data = await res.json();
+    if (data.Status === 0 && Array.isArray(data.Answer) && data.Answer.length > 0) {
+      return "MX_OK";
+    }
+    return "INVALID";
+  } catch {
+    return "INVALID";
+  }
+}
+async function verifyEmailStatus(email) {
+  if (!email || !email.includes("@")) return "INVALID";
+  const domain = email.split("@")[1]?.toLowerCase();
+  if (!domain || PLACEHOLDER_DOMAINS.has(domain)) return "INVALID";
+  const apiKey = process.env.EMAIL_VERIFIER_API_KEY;
+  if (apiKey) {
+    try {
+      const res = await fetch(
+        `https://api.zerobounce.net/v2/validate?api_key=${encodeURIComponent(apiKey)}&email=${encodeURIComponent(email)}`,
+        { signal: AbortSignal.timeout(8e3) }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const status = (data.status || "").toLowerCase();
+        if (status === "valid") return "VALID";
+        if (status === "catch-all") return "CATCH_ALL";
+        if (status === "invalid" || status === "do_not_mail" || status === "spamtrap" || status === "abuse") return "INVALID";
+        if (data.credits_available === 0) return "INVALID";
+      }
+    } catch {
+    }
+  }
+  if (domain) {
+    const mxResult = await verifyMXRecord(domain);
+    return mxResult;
+  }
+  return "INVALID";
+}
 function normalizePhoneKey(phone) {
   const digits = phone.replace(/\D/g, "");
   if (digits.length === 11 && digits.startsWith("1")) {
@@ -538,9 +633,6 @@ function dedupePhones(phoneList) {
     out.push(trimmed);
   }
   return out;
-}
-function decodeHtmlContactEntities(html) {
-  return html.replace(/&#0*64;|&#x0*40;/gi, "@").replace(/&#0*46;|&#x0*2e;/gi, ".");
 }
 function isIgnoredEmail(email) {
   const lower = email.trim().toLowerCase();
@@ -702,7 +794,7 @@ function sortAndDedupeEmails(emailList) {
   });
 }
 function extractStructuredSignals(html, pageUrl, domain, redirectedDomain = "") {
-  const decodedHtml = decodeHtmlContactEntities(html);
+  const decodedHtml = decodeRawTextForEmails(html);
   const title = (decodedHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").replace(/<[^>]+>/g, "").replace(/&ndash;|&mdash;/gi, "-").replace(/&amp;/gi, "&").replace(/\s+/g, " ").trim();
   const ogSiteName = (decodedHtml.match(/<meta[^>]+property=["']og:site_name["'][^>]+content=["']([^"']+)["']/i)?.[1] || decodedHtml.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:site_name["']/i)?.[1] || "").replace(/&amp;/gi, "&").trim();
   const metaDescription = (decodedHtml.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i)?.[1] || decodedHtml.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']description["']/i)?.[1] || "").replace(/&amp;/gi, "&").replace(/\s+/g, " ").trim();
@@ -710,7 +802,13 @@ function extractStructuredSignals(html, pageUrl, domain, redirectedDomain = "") 
     (m) => m[1].trim().toLowerCase()
   );
   const emailMatches = decodedHtml.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || [];
-  const candidateEmails = [...mailtoMatches, ...emailMatches.map((e) => e.trim().toLowerCase())];
+  const rawCandidateEmails = [
+    ...mailtoMatches,
+    ...emailMatches.map((e) => e.trim())
+  ];
+  const sanitizedEmails = rawCandidateEmails.map((email) => sanitizeAndFilterEmail(email)).filter((e) => e !== null);
+  const nonGenericCandidateEmails = sanitizedEmails.filter((email) => !isGenericRoleEmail(email));
+  const candidateEmails = [...nonGenericCandidateEmails, ...sanitizedEmails.filter((email) => isGenericRoleEmail(email))];
   const emails = sortAndDedupeEmails(
     candidateEmails.filter((e) => isEmailRelevantToCompany(e, domain, redirectedDomain, ogSiteName, title))
   );
@@ -1219,7 +1317,7 @@ function computeMissingRoles(targetRoles, leads) {
     );
   });
 }
-function sanitizeLeadGenResult(rawItem, target, intel, groundingChunks, wasGrounded, targetRoles = [], batchIndustry = "", secondPassExecuted = false) {
+async function sanitizeLeadGenResult(rawItem, target, intel, groundingChunks, wasGrounded, targetRoles = [], batchIndustry = "", secondPassExecuted = false) {
   const rawLeads = Array.isArray(rawItem?.leads) ? rawItem.leads : [];
   const rawIntel = rawItem?.companyIntel ?? {};
   const lockedUserDomain = normalizeDomain(target.domain);
@@ -1309,6 +1407,7 @@ function sanitizeLeadGenResult(rawItem, target, intel, groundingChunks, wasGroun
     const linkedinUrl = rawLi.includes("linkedin.com/in/") ? rawLi : sourceUrl.includes("linkedin.com/in/") ? sourceUrl : void 0;
     const verifiedOnLinkedIn = Boolean(linkedinUrl) || Boolean(l?.verifiedOnLinkedIn);
     const emailInfo = classifyAndSanitizeEmail(l?.email_placeholder, domain, siteEmails, name);
+    const emailStatus = await verifyEmailStatus(emailInfo.email);
     leads.push({
       name,
       role,
@@ -1316,7 +1415,8 @@ function sanitizeLeadGenResult(rawItem, target, intel, groundingChunks, wasGroun
       email_type: emailInfo.type,
       sourceUrl,
       linkedinUrl,
-      verifiedOnLinkedIn
+      verifiedOnLinkedIn,
+      email_verified_status: emailStatus
     });
   }
   const location = (typeof rawIntel.location === "string" && rawIntel.location.trim() ? rawIntel.location.trim() : void 0) || intel?.location;
@@ -1677,7 +1777,7 @@ STRICT ACCURACY RULES:
       if (!websiteIntel && discoveredDomain) {
         websiteIntel = await fetchWebsiteIntel(company || domain, discoveredDomain, [], false).catch(() => void 0);
       }
-      let sanitized = sanitizeLeadGenResult(
+      let sanitized = await sanitizeLeadGenResult(
         item,
         { company: company || domain, domain },
         websiteIntel,
@@ -1723,7 +1823,7 @@ Return ONLY valid JSON matching the object schema, keeping "domain" equal to "${
               ...p2Item.companyIntel || {}
             }
           };
-          sanitized = sanitizeLeadGenResult(
+          sanitized = await sanitizeLeadGenResult(
             item,
             { company: company || domain, domain },
             websiteIntel,
@@ -1880,19 +1980,21 @@ THINKING & VERIFICATION PROTOCOL FOR EACH COMPANY:
           return foundDomain ? fetchWebsiteIntel(target.company || target.domain, foundDomain, [], false).catch(() => existing) : Promise.resolve(existing);
         })
       );
-      const results = targets.map((target, idx) => {
-        const item = items[idx] ?? {};
-        return sanitizeLeadGenResult(
-          item,
-          target,
-          enrichedIntel[idx],
-          groundingChunks,
-          grounded,
-          targetRoles,
-          batchIndustry,
-          false
-        );
-      });
+      const results = await Promise.all(
+        targets.map(async (target, idx) => {
+          const item = items[idx] ?? {};
+          return await sanitizeLeadGenResult(
+            item,
+            target,
+            enrichedIntel[idx],
+            groundingChunks,
+            grounded,
+            targetRoles,
+            batchIndustry,
+            false
+          );
+        })
+      );
       const incompleteIndices = grounded ? results.map(
         (r, idx) => (r.leads.length === 0 || (r.companyIntel?.rolesMissing?.length ?? 0) > 0) && (r.domain || r.companyIntel?.brandName) ? idx : -1
       ).filter((idx) => idx !== -1) : [];
@@ -1925,32 +2027,34 @@ For EACH company:
             }
           );
           const p2Items = Array.isArray(pass2Res.parsedData) ? pass2Res.parsedData : [];
-          incompleteIndices.forEach((origIdx, i) => {
-            const p1Item = items[origIdx] ?? {};
-            const p2Item = p2Items[i] ?? {};
-            const mergedItem = {
-              ...p1Item,
-              leads: [
-                ...Array.isArray(p1Item.leads) ? p1Item.leads : [],
-                ...Array.isArray(p2Item.leads) ? p2Item.leads : []
-              ],
-              companyIntel: {
-                ...p1Item.companyIntel || {},
-                ...p2Item.companyIntel || {}
-              },
-              statusDetail: typeof p2Item.statusDetail === "string" && p2Item.statusDetail || p1Item.statusDetail
-            };
-            results[origIdx] = sanitizeLeadGenResult(
-              mergedItem,
-              targets[origIdx],
-              enrichedIntel[origIdx],
-              [...groundingChunks, ...pass2Res.groundingChunks],
-              pass2Res.grounded,
-              targetRoles,
-              batchIndustry,
-              true
-            );
-          });
+          await Promise.all(
+            incompleteIndices.map(async (origIdx, i) => {
+              const p1Item = items[origIdx] ?? {};
+              const p2Item = p2Items[i] ?? {};
+              const mergedItem = {
+                ...p1Item,
+                leads: [
+                  ...Array.isArray(p1Item.leads) ? p1Item.leads : [],
+                  ...Array.isArray(p2Item.leads) ? p2Item.leads : []
+                ],
+                companyIntel: {
+                  ...p1Item.companyIntel || {},
+                  ...p2Item.companyIntel || {}
+                },
+                statusDetail: typeof p2Item.statusDetail === "string" && p2Item.statusDetail || p1Item.statusDetail
+              };
+              results[origIdx] = await sanitizeLeadGenResult(
+                mergedItem,
+                targets[origIdx],
+                enrichedIntel[origIdx],
+                [...groundingChunks, ...pass2Res.groundingChunks],
+                pass2Res.grounded,
+                targetRoles,
+                batchIndustry,
+                true
+              );
+            })
+          );
         } catch {
         }
       }

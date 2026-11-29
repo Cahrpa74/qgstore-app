@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { config as dotenvConfig } from 'dotenv';
 import express from 'express';
+import { decodeRawTextForEmails, sanitizeAndFilterEmail, isGenericRoleEmail } from './src/utils/emailPipeline';
 
 // Load environment variables with correct precedence:
 //   process.env (platform secrets) > .env.local (local dev) > .env
@@ -32,6 +33,7 @@ interface LeadItem {
   sourceUrl: string;
   linkedinUrl?: string;
   verifiedOnLinkedIn?: boolean;
+  email_verified_status?: string;
 }
 
 interface GroundingSource {
@@ -492,7 +494,10 @@ function normalizeDomain(raw: unknown): string {
 function cleanEmail(email: string): string {
   if (!email) return email;
   // Strip leading email., mail., and mailto: prefixes
+  // Also strip leading whitespace/%20 and long hex hashes/codes that may be glued to the email
   return email
+    .replace(/^(%20|\s)+/gi, '')       // إزالة %20 والمسافات من البداية
+    .replace(/^[0-9a-f]{16,}/i, '')     // إزالة أي هاش/كود طويل لازق في أول الإيميل
     .replace(/^email\./i, '')
     .replace(/^mail\./i, '')
     .replace(/^mailto:/i, '')
@@ -672,7 +677,7 @@ function classifyAndSanitizeEmail(
     }
   }
 
-  return { email: 'Not publicly listed', type: 'UNAVAILABLE', verificationStatus: 'INVALID' };
+  return { email: 'Not publicly listed', type: 'UNAVAILABLE' };
 }
 
 function sanitizeSourceUrl(rawUrl: unknown, verifiedDomain: string): string {
@@ -808,6 +813,57 @@ async function resolveDnsHost(domain: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+async function verifyMXRecord(domain: string): Promise<'MX_OK' | 'INVALID'> {
+  try {
+    const res = await fetch(
+      `https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=MX`,
+      { signal: AbortSignal.timeout(4000) },
+    );
+    if (!res.ok) return 'INVALID';
+    const data = (await res.json()) as { Status?: number; Answer?: Array<{ data?: string }> };
+    if (data.Status === 0 && Array.isArray(data.Answer) && data.Answer.length > 0) {
+      return 'MX_OK';
+    }
+    return 'INVALID';
+  } catch {
+    return 'INVALID';
+  }
+}
+
+async function verifyEmailStatus(email: string): Promise<string> {
+  if (!email || !email.includes('@')) return 'INVALID';
+  const domain = email.split('@')[1]?.toLowerCase();
+  if (!domain || PLACEHOLDER_DOMAINS.has(domain)) return 'INVALID';
+
+  const apiKey = process.env.EMAIL_VERIFIER_API_KEY;
+  if (apiKey) {
+    try {
+      const res = await fetch(
+        `https://api.zerobounce.net/v2/validate?api_key=${encodeURIComponent(apiKey)}&email=${encodeURIComponent(email)}`,
+        { signal: AbortSignal.timeout(8000) },
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { status?: string; credits_available?: number };
+        const status = (data.status || '').toLowerCase();
+        if (status === 'valid') return 'VALID';
+        if (status === 'catch-all') return 'CATCH_ALL';
+        if (status === 'invalid' || status === 'do_not_mail' || status === 'spamtrap' || status === 'abuse') return 'INVALID';
+        // Unknown statuses or credits exhausted fall through to MX fallback
+        if (data.credits_available === 0) return 'INVALID';
+      }
+    } catch {
+      // Fall through to MX fallback on any failure
+    }
+  }
+
+  // Free fallback: MX record check
+  if (domain) {
+    const mxResult = await verifyMXRecord(domain);
+    return mxResult;
+  }
+  return 'INVALID';
 }
 
 function normalizePhoneKey(phone: string): string {
@@ -1033,7 +1089,8 @@ function sortAndDedupeEmails(emailList: string[]): string[] {
 }
 
 function extractStructuredSignals(html: string, pageUrl: string, domain: string, redirectedDomain = '') {
-  const decodedHtml = decodeHtmlContactEntities(html);
+  // Decode raw text first to handle encoded characters
+  const decodedHtml = decodeRawTextForEmails(html);
   const title = (decodedHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '')
     .replace(/<[^>]+>/g, '')
     .replace(/&ndash;|&mdash;/gi, '-')
@@ -1063,7 +1120,19 @@ function extractStructuredSignals(html: string, pageUrl: string, domain: string,
   );
   const emailMatches = decodedHtml.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || [];
 
-  const candidateEmails = [...mailtoMatches, ...emailMatches.map((e) => e.trim().toLowerCase())];
+  const rawCandidateEmails = [
+    ...mailtoMatches,
+    ...emailMatches.map((e) => e.trim())
+  ];
+  const sanitizedEmails = rawCandidateEmails
+    .map((email) => sanitizeAndFilterEmail(email))
+    .filter((e): e is string => e !== null) as string[];
+
+  // Filter out generic role emails from the candidate list for person/lead cards,
+  // but keep them in companyEmails (they'll be handled separately)
+  const nonGenericCandidateEmails = sanitizedEmails.filter((email) => !isGenericRoleEmail(email));
+
+  const candidateEmails = [...nonGenericCandidateEmails, ...sanitizedEmails.filter((email) => isGenericRoleEmail(email))];
   const emails = sortAndDedupeEmails(
     candidateEmails.filter((e) => isEmailRelevantToCompany(e, domain, redirectedDomain, ogSiteName, title))
   );
@@ -1721,7 +1790,7 @@ function computeMissingRoles(targetRoles: string[], leads: LeadItem[]): string[]
   });
 }
 
-function sanitizeLeadGenResult(
+async function sanitizeLeadGenResult(
   rawItem: Record<string, unknown>,
   target: { company: string; domain: string },
   intel: WebsiteIntel | undefined,
@@ -1730,7 +1799,7 @@ function sanitizeLeadGenResult(
   targetRoles: string[] = [],
   batchIndustry = '',
   secondPassExecuted = false
-): LeadGenResult {
+): Promise<LeadGenResult> {
   const rawLeads = Array.isArray(rawItem?.leads) ? rawItem.leads : [];
   const rawIntel = (rawItem?.companyIntel ?? {}) as Record<string, unknown>;
   const lockedUserDomain = normalizeDomain(target.domain);
@@ -1866,6 +1935,7 @@ function sanitizeLeadGenResult(
     const verifiedOnLinkedIn = Boolean(linkedinUrl) || Boolean(l?.verifiedOnLinkedIn);
 
     const emailInfo = classifyAndSanitizeEmail(l?.email_placeholder, domain, siteEmails, name);
+    const emailStatus = await verifyEmailStatus(emailInfo.email);
     leads.push({
       name,
       role,
@@ -1874,6 +1944,7 @@ function sanitizeLeadGenResult(
       sourceUrl,
       linkedinUrl,
       verifiedOnLinkedIn,
+      email_verified_status: emailStatus,
     });
   }
 
@@ -2333,7 +2404,7 @@ STRICT ACCURACY RULES:
         websiteIntel = await fetchWebsiteIntel(company || domain, discoveredDomain, [], false).catch(() => undefined);
       }
 
-      let sanitized = sanitizeLeadGenResult(
+      let sanitized = await sanitizeLeadGenResult(
         item,
         { company: company || domain, domain },
         websiteIntel,
@@ -2391,7 +2462,7 @@ Return ONLY valid JSON matching the object schema, keeping "domain" equal to "${
               ...((p2Item.companyIntel as Record<string, unknown>) || {}),
             },
           };
-          sanitized = sanitizeLeadGenResult(
+          sanitized = await sanitizeLeadGenResult(
             item,
             { company: company || domain, domain },
             websiteIntel,
@@ -2589,19 +2660,21 @@ THINKING & VERIFICATION PROTOCOL FOR EACH COMPANY:
         })
       );
 
-      const results = targets.map((target, idx) => {
-        const item = (items[idx] ?? {}) as Record<string, unknown>;
-        return sanitizeLeadGenResult(
-          item,
-          target,
-          enrichedIntel[idx],
-          groundingChunks,
-          grounded,
-          targetRoles,
-          batchIndustry,
-          false
-        );
-      });
+      const results = await Promise.all(
+        targets.map(async (target, idx) => {
+          const item = (items[idx] ?? {}) as Record<string, unknown>;
+          return await sanitizeLeadGenResult(
+            item,
+            target,
+            enrichedIntel[idx],
+            groundingChunks,
+            grounded,
+            targetRoles,
+            batchIndustry,
+            false
+          );
+        })
+      );
 
       // Pass 2: Smart Re-Verification when grounded search is active and targets have missing roles or rebranded names
       const incompleteIndices = grounded
@@ -2648,33 +2721,35 @@ For EACH company:
           );
 
           const p2Items = Array.isArray(pass2Res.parsedData) ? pass2Res.parsedData : [];
-          incompleteIndices.forEach((origIdx, i) => {
-            const p1Item = (items[origIdx] ?? {}) as Record<string, unknown>;
-            const p2Item = (p2Items[i] ?? {}) as Record<string, unknown>;
-            const mergedItem: Record<string, unknown> = {
-              ...p1Item,
-              leads: [
-                ...(Array.isArray(p1Item.leads) ? p1Item.leads : []),
-                ...(Array.isArray(p2Item.leads) ? p2Item.leads : []),
-              ],
-              companyIntel: {
-                ...((p1Item.companyIntel as Record<string, unknown>) || {}),
-                ...((p2Item.companyIntel as Record<string, unknown>) || {}),
-              },
-              statusDetail:
-                (typeof p2Item.statusDetail === 'string' && p2Item.statusDetail) || p1Item.statusDetail,
-            };
-            results[origIdx] = sanitizeLeadGenResult(
-              mergedItem,
-              targets[origIdx],
-              enrichedIntel[origIdx],
-              [...groundingChunks, ...pass2Res.groundingChunks],
-              pass2Res.grounded,
-              targetRoles,
-              batchIndustry,
-              true
-            );
-          });
+          await Promise.all(
+            incompleteIndices.map(async (origIdx, i) => {
+              const p1Item = (items[origIdx] ?? {}) as Record<string, unknown>;
+              const p2Item = (p2Items[i] ?? {}) as Record<string, unknown>;
+              const mergedItem: Record<string, unknown> = {
+                ...p1Item,
+                leads: [
+                  ...(Array.isArray(p1Item.leads) ? p1Item.leads : []),
+                  ...(Array.isArray(p2Item.leads) ? p2Item.leads : []),
+                ],
+                companyIntel: {
+                  ...((p1Item.companyIntel as Record<string, unknown>) || {}),
+                  ...((p2Item.companyIntel as Record<string, unknown>) || {}),
+                },
+                statusDetail:
+                  (typeof p2Item.statusDetail === 'string' && p2Item.statusDetail) || p1Item.statusDetail,
+              };
+              results[origIdx] = await sanitizeLeadGenResult(
+                mergedItem,
+                targets[origIdx],
+                enrichedIntel[origIdx],
+                [...groundingChunks, ...pass2Res.groundingChunks],
+                pass2Res.grounded,
+                targetRoles,
+                batchIndustry,
+                true
+              );
+            })
+          );
         } catch {
           // Preserve Pass 1 verified results if Pass 2 hits rate/quota limits
         }

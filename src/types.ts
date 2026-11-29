@@ -3,6 +3,7 @@ export interface Lead {
   role: string;
   email_placeholder: string;
   email_type?: 'VERIFIED' | 'PATTERN' | 'UNAVAILABLE';
+  email_verified_status?: string;
   sourceUrl: string;
   linkedinUrl?: string;
   verifiedOnLinkedIn?: boolean;

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
-import { Search, ShieldCheck, Globe, Mail, Link2, Activity, Upload, Download, Clock, FileSpreadsheet, AlertTriangle, X, Square, Phone, MapPin, ExternalLink, RotateCcw, Briefcase, CheckCircle2, Menu, BarChart3, Users, Settings, Copy, Trash2, Play, Stop, Save, LayoutDashboard } from 'lucide-react';
+import { Search, ShieldCheck, Globe, Mail, Link2, Activity, Upload, Download, Clock, FileSpreadsheet, AlertTriangle, X, Square, Phone, MapPin, ExternalLink, RotateCcw, Briefcase, CheckCircle2, Menu, BarChart3, Users, Settings, Copy, Trash2, Play, Save, LayoutDashboard } from 'lucide-react';
 import { cn } from './lib/utils';
 import { AppMode, ApiTierMode, LeadGenResult, Lead } from './types';
 import { leadGenService, TargetInput } from './lib/gemini';
@@ -190,6 +190,22 @@ const LeadCard: React.FC<{ lead: Lead }> = ({ lead }) => {
             <span className={cn("text-[8px] px-1.5 py-0.5 rounded border uppercase tracking-wider shrink-0", emailBadge.cls)}>
               {emailBadge.label}
             </span>
+            {lead.email_verified_status && (
+              <span
+                className={cn(
+                  "text-[8px] px-1.5 py-0.5 rounded border uppercase tracking-wider shrink-0",
+                  lead.email_verified_status === "VALID"
+                    ? "text-emerald-400 border-emerald-500/30 bg-emerald-500/10"
+                    : lead.email_verified_status === "MX_OK"
+                      ? "text-sky-400 border-sky-500/30 bg-sky-500/10"
+                      : lead.email_verified_status === "CATCH_ALL"
+                        ? "text-gold-400 border-gold-500/30 bg-gold-500/10"
+                        : "text-rose-400 border-rose-500/30 bg-rose-500/10"
+                )}
+              >
+                {lead.email_verified_status}
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -846,6 +862,7 @@ const LeadFinder = () => {
             'Email': singleLeadEmail || 'N/A',
             'Email Category': singleLeadEmail ? classifyEmailCategory(singleLeadEmail) : 'Unavailable',
             'Email Type': singleLeadEmail ? (lead.email_type || 'VERIFIED') : 'UNAVAILABLE',
+            'Email Verification Status': lead.email_verified_status || '',
             'Lead Name': lead.name || '',
             'Role': lead.role || '',
             'Lead LinkedIn': lead.linkedinUrl || '',
@@ -878,6 +895,7 @@ const LeadFinder = () => {
               'Email': singleEmail,
               'Email Category': classifyEmailCategory(singleEmail),
               'Email Type': 'VERIFIED_PUBLIC',
+              'Email Verification Status': '',
               'Lead Name': '',
               'Role': '',
               'Lead LinkedIn': '',
@@ -907,6 +925,7 @@ const LeadFinder = () => {
             'Email': 'N/A',
             'Email Category': 'None',
             'Email Type': 'UNAVAILABLE',
+            'Email Verification Status': '',
             'Lead Name': '',
             'Role': '',
             'Lead LinkedIn': '',
@@ -952,6 +971,7 @@ const LeadFinder = () => {
     'Email',
     'Email Category',
     'Email Type',
+    'Email Verification Status',
     'Lead Name',
     'Role',
     'Lead LinkedIn',
@@ -1037,7 +1057,48 @@ const LeadFinder = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);
-    link.setAttribute('download', `LeadGen_Aggregate_${new Date().toISOString().split('T')[0]}.json`);
+    link.setAttribute('download', 'LeadGen_Aggregate_' + new Date().toISOString().split('T')[0] + '.json');
+    link.style.visibility = 'hidden';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const downloadValidOnlyCSV = () => {
+    if (results.length === 0) return;
+    const allRows = buildExportRows(false);
+    if (allRows.length === 0) return;
+
+    const validRows = allRows.filter(row => {
+      const email = (row['Email'] || '').toString().trim();
+      const status = (row['Email Verification Status'] || '').toString().toUpperCase();
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return false;
+      if (status === 'VALID' || status === 'MX_OK') return true;
+      return false;
+    });
+    if (validRows.length === 0) return;
+
+    const escapeCSV = (val: unknown) => {
+      if (val === null || val === undefined) return '';
+      let str = String(val);
+      str = str.replace(/"/g, '\\\"');
+      if (/[",\n\r]/.test(str)) {
+        str = '"' + str + '"';
+      }
+      return str;
+    };
+
+    const csvRows = [
+      EXPORT_HEADERS.join(','),
+      ...validRows.map(item => EXPORT_HEADERS.map(h => escapeCSV(item[h])).join(','))
+    ];
+
+    const csvContent = '\uFEFF' + csvRows.join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', 'LeadGen_ValidOnly_' + new Date().toISOString().split('T')[0] + '.csv');
     link.style.visibility = 'hidden';
     document.body.appendChild(link);
     link.click();
@@ -1813,6 +1874,14 @@ const LeadFinder = () => {
                 >
                   <Download className="w-3 h-3" />
                   Save JSON
+                </button>
+                <button
+                  onClick={downloadValidOnlyCSV}
+                  className="flex items-center gap-1.5 px-3 py-1 rounded bg-blue-500/10 border border-blue-500/20 text-[9px] font-mono font-bold uppercase tracking-wider text-blue-400 hover:bg-blue-500/20 hover:border-blue-500/40 transition-all cursor-pointer"
+                  title="Download only VALID and MX_OK leads as CSV"
+                >
+                  <Mail className="w-3 h-3" />
+                  Export Valid Only (CSV)
                 </button>
               </div>
             </div>
