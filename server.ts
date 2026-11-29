@@ -489,6 +489,30 @@ function normalizeDomain(raw: unknown): string {
   return d;
 }
 
+function cleanEmail(email: string): string {
+  if (!email) return email;
+  // Strip leading email., mail., and mailto: prefixes
+  return email
+    .replace(/^email\./i, '')
+    .replace(/^mail\./i, '')
+    .replace(/^mailto:/i, '')
+    .trim();
+}
+
+// Generic functional email prefixes that must NEVER be attached to person/lead cards
+// Convert Set to Array before using .some() as required
+const genericPersonBanPrefixes = Array.from(['sales', 'info', 'contact', 'support', 'admin', 'office', 'hello', 'hr', 'marketing']);
+
+function isPersonGenericFunctionalEmail(email: string): boolean {
+  if (!email) return false;
+  const lower = email.trim().toLowerCase();
+  const [localPart = ''] = lower.split('@');
+  // Check if localPart exactly matches a banned prefix
+  if (genericPersonBanPrefixes.some((p) => localPart === p)) return true;
+  // Check if localPart starts with a banned prefix followed by .
+  return genericPersonBanPrefixes.some((p) => localPart.startsWith(`${p}.`) || localPart.startsWith(`${p}+`));
+}
+
 function extractDomainFromUrl(rawUrl: string): string {
   try {
     const u = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`);
@@ -648,7 +672,7 @@ function classifyAndSanitizeEmail(
     }
   }
 
-  return { email: 'Not publicly listed', type: 'UNAVAILABLE' };
+  return { email: 'Not publicly listed', type: 'UNAVAILABLE', verificationStatus: 'INVALID' };
 }
 
 function sanitizeSourceUrl(rawUrl: unknown, verifiedDomain: string): string {

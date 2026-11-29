@@ -6,14 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import mysql from "mysql2/promise";
-import { createClient } from "@supabase/supabase-js";
-
 dotenvConfig({ path: ".env.local" });
-
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_API_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
-);
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path.dirname(__filename);
 var PORT = Number(process.env.PORT) || 3e3;
@@ -314,6 +307,7 @@ function normalizeDomain(raw) {
   if (PLACEHOLDER_DOMAINS.has(d)) return "";
   return d;
 }
+var genericPersonBanPrefixes = Array.from(["sales", "info", "contact", "support", "admin", "office", "hello", "hr", "marketing"]);
 function extractDomainFromUrl(rawUrl) {
   try {
     const u = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`);
@@ -428,7 +422,7 @@ function classifyAndSanitizeEmail(rawEmail, verifiedDomain, siteEmails, personNa
       return { email: `${parts[0]}.${parts[parts.length - 1]}@${verifiedDomain}`, type: "PATTERN" };
     }
   }
-  return { email: "Not publicly listed", type: "UNAVAILABLE" };
+  return { email: "Not publicly listed", type: "UNAVAILABLE", verificationStatus: "INVALID" };
 }
 function sanitizeSourceUrl(rawUrl, verifiedDomain) {
   if (typeof rawUrl === "string") {
@@ -478,16 +472,13 @@ function generateDeterministicDomainCandidates(companyName) {
     "and"
   ]);
   const rawWords = companyName.toLowerCase().replace(/&/g, " ").replace(/[^a-z0-9\s]/g, " ").trim().split(/\s+/).filter(Boolean);
-  // Do not guess domains for short acronyms (<= 4 chars) — too ambiguous (e.g. "ARA" could match arabnews.com, advanceresearch, etc.)
-  const cleanedName = companyName.trim().replace(/[^a-z0-9\s]/gi, " ").replace(/\s+/g, " ").trim();
-  if (cleanedName.length <= 4 && rawWords.length === 1) return [];
   const nonLegalWords = rawWords.filter(
     (w) => !["inc", "llc", "ltd", "corp", "corporation", "lp", "llp", "co"].includes(w)
   );
   const coreWords = rawWords.filter((w) => !stopWords.has(w));
   const candidates = /* @__PURE__ */ new Set();
   const addVariants = (slug) => {
-    if (slug.length < 4) return;
+    if (slug.length < 3) return;
     candidates.add(`${slug}.com`);
     candidates.add(`${slug}.ca`);
     candidates.add(`${slug}.net`);
@@ -508,10 +499,8 @@ function generateDeterministicDomainCandidates(companyName) {
       addVariants(firstTwo);
       if (rawWords.length >= 3) {
         const initials = rawWords.slice(0, 3).map((w) => w[0]).join("");
-        if (initials.length >= 4) {
-          candidates.add(`${initials}inc.com`);
-          candidates.add(`${initials}.com`);
-        }
+        candidates.add(`${initials}inc.com`);
+        candidates.add(`${initials}.com`);
       }
     }
     candidates.add(`${coreWords[0]}co.com`);
@@ -811,9 +800,7 @@ function scoreCompanySiteMatch(title, text, companyName, domain) {
   if (tokens.length === 0) return 0;
   const lowerTitle = title.trim().toLowerCase();
   const cleanDom = domain.toLowerCase().replace(/^www\./, "");
-  const domSlug = cleanDom.split(".")[0];
-  const isShortAcronym = companyName.trim().length <= 4 && tokens.length === 1;
-  if (!lowerTitle || text.length < 120 && (lowerTitle === cleanDom || lowerTitle === domSlug)) {
+  if (!lowerTitle || text.length < 120 && (lowerTitle === cleanDom || lowerTitle === cleanDom.split(".")[0])) {
     return 0;
   }
   const haystack = `${title} ${text.slice(0, 1400)}`.toLowerCase();
@@ -824,10 +811,8 @@ function scoreCompanySiteMatch(title, text, companyName, domain) {
   const spacelessTitle = lowerTitle.replace(/[^a-z0-9]/g, "");
   const titleHits = tokens.filter((t) => lowerTitle.includes(t) || spacelessTitle.includes(t)).length;
   const bodyHits = tokens.filter((t) => haystack.includes(t) || spacelessHaystack.includes(t)).length;
-  const minRequired = isShortAcronym ? tokens.length : Math.min(2, tokens.length);
+  const minRequired = Math.min(2, tokens.length);
   if (bodyHits < minRequired) return 0;
-  if (isShortAcronym && titleHits < tokens.length) return 0;
-  if (isShortAcronym && !domSlug.includes(tokens[0]) && !spacelessTitle.includes(tokens[0])) return 0;
   return titleHits * 35 + bodyHits * 20 + (bodyHits === tokens.length ? 40 : 0);
 }
 function titleMatchesCompany(title, text, companyName, domain = "") {
@@ -919,8 +904,6 @@ async function fetchClearbitDomainCandidates(companyName) {
     ])
   );
   const requiredTokens = words.map((w) => w.toLowerCase()).filter((w) => w.length >= 3);
-  // Short acronyms (<= 4 chars, single word): require exact/strong match to avoid false positives like arabnews.com matching "ARA"
-  const isShortAcronym = companyName.trim().length <= 4 && words.length === 1;
   const scoredDomains = /* @__PURE__ */ new Map();
   await Promise.allSettled(
     queries.map(async (q) => {
@@ -936,13 +919,8 @@ async function fetchClearbitDomainCandidates(companyName) {
         const itemNameClean = (item?.name || "").toLowerCase().replace(/[.,]/g, " ").split(/\s+/).filter((w) => w && !legalWords.has(w)).join(" ");
         if (!cleanDom) continue;
         const hits = requiredTokens.filter((t) => itemNameClean.includes(t) || cleanDom.includes(t)).length;
-        const minRequired = isShortAcronym ? requiredTokens.length : Math.min(2, Math.max(1, requiredTokens.length));
+        const minRequired = Math.min(2, Math.max(1, requiredTokens.length));
         if (hits < minRequired) continue;
-        // For short acronyms, require the token to appear at the start of domain or name (not just anywhere inside)
-        if (isShortAcronym) {
-          const token = requiredTokens[0];
-          if (!cleanDom.startsWith(token) && !itemNameClean.startsWith(token) && cleanDom !== token && itemNameClean !== token) continue;
-        }
         let score = hits * 20;
         if (itemNameClean === targetNormalized) {
           score += 100;
@@ -1539,10 +1517,6 @@ function normalizeMode(rawMode) {
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: "1mb" }));
-  app.use((req, res, next) => {
-    console.log('[REQ]', req.method, req.url, new Date().toISOString());
-    next();
-  });
   initDatabase();
   app.get("/api/keys/status", (_req, res) => {
     res.json(keyPool.getStatus());
@@ -1763,42 +1737,6 @@ Return ONLY valid JSON matching the object schema, keeping "domain" equal to "${
         }
       }
       await saveLeadsToDatabase(sanitized, batchIndustry);
-
-      // Auto-save to Supabase extracted_leads table
-      try {
-        console.log('[SUPABASE] Attempting save for:', sanitized.domain, '| company:', sanitized.companyName);
-        const { data: dbData, error: dbError } = await supabase
-          .from("extracted_leads")
-          .upsert(
-            {
-              company_name: sanitized.companyName || "Unknown",
-              domain: sanitized.domain,
-              industry: sanitized.companyIntel?.industry || "",
-              status: sanitized.companyIntel?.verificationStage || "UNVERIFIED",
-              found_count: sanitized.leads?.length || 0,
-              phones: sanitized.companyIntel?.phones || [],
-              contacts: sanitized.leads || [],
-              missing_roles: sanitized.companyIntel?.rolesMissing || [],
-              summary: sanitized.statusDetail || "",
-              web_sources: sanitized.companyIntel?.groundingSources
-                ? sanitized.companyIntel.groundingSources.map(
-                    (s) => s.url
-                  )
-                : [],
-              updated_at: new Date().toISOString()
-            },
-            { onConflict: "domain" }
-          );
-
-        if (dbError) {
-          console.error('[SUPABASE] Save Error for:', sanitized.domain, dbError.message);
-        } else {
-          console.log('[SUPABASE] Save result:', { domain: sanitized.domain, data: dbData, error: dbError });
-        }
-      } catch (supabaseErr) {
-        console.error('[SUPABASE] Connection Error for:', sanitized.domain, supabaseErr.message);
-      }
-
       res.json(sanitized);
     } catch (err) {
       const parsedErr = err?.status ? err : parseGeminiError(err);
@@ -2019,42 +1957,6 @@ For EACH company:
       for (const r of results) {
         await saveLeadsToDatabase(r, batchIndustry);
       }
-
-      // Auto-save to Supabase extracted_leads table for batch
-      for (const r of results) {
-        try {
-          console.log('[SUPABASE] Attempting batch save for:', r.domain, '| company:', r.companyName);
-          const { data: dbData, error: dbError } = await supabase
-            .from("extracted_leads")
-            .upsert(
-              {
-                company_name: r.companyName || "Unknown",
-                domain: r.domain,
-                industry: r.companyIntel?.industry || "",
-                status: r.companyIntel?.verificationStage || "UNVERIFIED",
-                found_count: r.leads?.length || 0,
-                phones: r.companyIntel?.phones || [],
-                contacts: r.leads || [],
-                missing_roles: r.companyIntel?.rolesMissing || [],
-                summary: r.statusDetail || "",
-                web_sources: r.companyIntel?.groundingSources
-                  ? r.companyIntel.groundingSources.map((s) => s.url)
-                  : [],
-                updated_at: new Date().toISOString()
-              },
-              { onConflict: "domain" }
-            );
-
-          if (dbError) {
-            console.error('[SUPABASE] Batch Save Error for:', r.domain, dbError.message);
-          } else {
-            console.log('[SUPABASE] Batch Save result:', { domain: r.domain, data: dbData, error: dbError });
-          }
-        } catch (supabaseErr) {
-          console.error('[SUPABASE] Batch Connection Error for:', r.domain, supabaseErr.message);
-        }
-      }
-
       res.json({
         results,
         meta: {
@@ -2080,44 +1982,6 @@ For EACH company:
       });
     }
   });
-  app.post("/api/leads/save", async (req, res) => {
-    try {
-      const r = req.body;
-      console.log('[SUPABASE] /api/leads/save Attempting save for:', r.domain, '| company:', r.companyName);
-      const { data: dbData, error: dbError } = await supabase
-        .from("extracted_leads")
-        .upsert(
-          {
-            company_name: r.companyName || "Unknown",
-            domain: r.domain,
-            industry: r.companyIntel?.industry || "",
-            status: r.companyIntel?.verificationStage || "UNVERIFIED",
-            found_count: r.leads?.length || 0,
-            phones: r.companyIntel?.phones || [],
-            contacts: r.leads || [],
-            missing_roles: r.companyIntel?.rolesMissing || [],
-            summary: r.statusDetail || "",
-            web_sources: r.companyIntel?.groundingSources
-              ? r.companyIntel.groundingSources.map((s) => s.url)
-              : [],
-            updated_at: new Date().toISOString()
-          },
-          { onConflict: "domain" }
-        );
-
-      if (dbError) {
-        console.error('[SUPABASE] /api/leads/save Error for:', r.domain, dbError.message);
-        res.status(500).json({ error: dbError.message });
-      } else {
-        console.log('[SUPABASE] /api/leads/save result:', { domain: r.domain, data: dbData, error: dbError });
-        res.json({ success: true, domain: r.domain });
-      }
-    } catch (supabaseErr) {
-      console.error('[SUPABASE] /api/leads/save Connection Error:', supabaseErr.message);
-      res.status(500).json({ error: supabaseErr.message });
-    }
-  });
-
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
