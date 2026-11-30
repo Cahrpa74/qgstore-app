@@ -232,6 +232,178 @@ class GeminiKeyPool {
 
 const keyPool = new GeminiKeyPool();
 
+// ---------------------------------------------------------------------------
+// Groq API key pool with automatic rotation and fallback
+// ---------------------------------------------------------------------------
+
+function loadGroqApiKeys(): string[] {
+  const sources = [
+    process.env.GROQ_API_KEYS,
+    process.env.GROQ_API_KEY,
+    process.env.GROQ_API_KEY_2,
+    process.env.GROQ_API_KEY_3,
+  ];
+  const seen = new Set<string>();
+  const keys: string[] = [];
+  for (const raw of sources) {
+    if (!raw) continue;
+    const parts = String(raw).split(/[,;\n]+/);
+    for (const part of parts) {
+      const k = part.trim();
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        keys.push(k);
+      }
+    }
+  }
+  return keys;
+}
+
+interface GroqKeyState {
+  key: string;
+  cooldownUntil: number;
+  failures: number;
+}
+
+class GroqKeyPool {
+  private keys: GroqKeyState[] = [];
+  private currentIndex = 0;
+
+  constructor() {
+    this.refreshKeys();
+  }
+
+  refreshKeys() {
+    const keys = loadGroqApiKeys();
+    const existingMap = new Map(this.keys.map((k) => [k.key, k]));
+    this.keys = keys.map((key) => existingMap.get(key) || { key, cooldownUntil: 0, failures: 0 });
+  }
+
+  getKeyCount(): number {
+    return this.keys.length;
+  }
+
+  getNextKey(): { key: string; index: number } | null {
+    if (this.keys.length === 0) return null;
+    const now = Date.now();
+    for (let i = 0; i < this.keys.length; i++) {
+      const idx = (this.currentIndex + i) % this.keys.length;
+      if (this.keys[idx].cooldownUntil <= now) {
+        this.currentIndex = (idx + 1) % this.keys.length;
+        return { key: this.keys[idx].key, index: idx };
+      }
+    }
+    // All cooling down, pick earliest
+    let earliestIdx = 0;
+    let minTime = Infinity;
+    for (let i = 0; i < this.keys.length; i++) {
+      if (this.keys[i].cooldownUntil < minTime) {
+        minTime = this.keys[i].cooldownUntil;
+        earliestIdx = i;
+      }
+    }
+    return { key: this.keys[earliestIdx].key, index: earliestIdx };
+  }
+
+  markCooldown(key: string, seconds = 60) {
+    const item = this.keys.find((k) => k.key === key);
+    if (item) {
+      item.cooldownUntil = Date.now() + seconds * 1000;
+      item.failures++;
+      console.warn(`[GroqKeyPool] Groq key ending in ...${key.slice(-4)} hit a rate-limit/auth error. Cooling down for ${seconds}s.`);
+    }
+  }
+
+  markSuccess(key: string) {
+    const item = this.keys.find((k) => k.key === key);
+    if (item) {
+      item.cooldownUntil = 0;
+    }
+  }
+}
+
+const groqKeyPool = new GroqKeyPool();
+
+const GROQ_API_BASE = 'https://api.groq.com/openai/v1/chat/completions';
+
+function isRetriableGroqError(err: any): boolean {
+  const msg = String(err?.message || err || '').toLowerCase();
+  const status = typeof err?.status === 'number' ? err.status : 0;
+  const code = typeof err?.code === 'string' ? err.code : '';
+  if (status === 429 || status === 401 || status === 403) return true;
+  if (msg.includes('rate_limit') || msg.includes('rate limit') || msg.includes('quota') || msg.includes('auth') || msg.includes('unauthorized') || msg.includes('forbidden')) return true;
+  if (code === 'rate_limit_exceeded' || code === 'quota_exceeded') return true;
+  if (err?.code === 'ECONNREFUSED' || err?.code === 'ETIMEDOUT' || err?.code === 'ENOTFOUND') return true;
+  if (err?.name === 'AbortError' || err?.name === 'TimeoutError') return true;
+  return false;
+}
+
+/**
+ * Executes a Groq API request with automatic key rotation on rate-limit /
+ * quota / auth / transient errors. Returns null if no keys are configured
+ * or every key fails, so callers can degrade gracefully.
+ */
+async function runWithGroqKeyRotation<T>(
+  fn: (key: string) => Promise<T>
+): Promise<T | null> {
+  if (groqKeyPool.getKeyCount() === 0) {
+    console.warn('[Groq] No Groq API keys are configured. Skipping Groq request.');
+    return null;
+  }
+
+  let lastErr: any = null;
+  const maxAttempts = Math.max(1, groqKeyPool.getKeyCount());
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const keyInfo = groqKeyPool.getNextKey();
+    if (!keyInfo) break;
+
+    try {
+      const res = await fn(keyInfo.key);
+      groqKeyPool.markSuccess(keyInfo.key);
+      return res;
+    } catch (err: any) {
+      lastErr = err;
+      if (isRetriableGroqError(err)) {
+        groqKeyPool.markCooldown(keyInfo.key, 60);
+        if (attempt < maxAttempts - 1) {
+          console.warn(`[Groq] Request failed on key ...${keyInfo.key.slice(-4)} (attempt ${attempt + 1}/${maxAttempts}). Rotating to next key...`);
+          continue;
+        }
+      }
+      // Non-retriable error or all keys exhausted — stop trying
+      break;
+    }
+  }
+
+  console.warn(`[Groq] All Groq keys failed or unavailable. Last error: ${lastErr?.message || String(lastErr)}`);
+  return null;
+}
+
+/**
+ * Low-level Groq chat/completions caller. Wraps native fetch so no extra
+ * dependency is required. Throws on non-ok responses so the rotation layer
+ * can retry with the next key.
+ */
+async function callGroqApi(key: string, body: unknown, signal?: AbortSignal): Promise<any> {
+  const res = await fetch(GROQ_API_BASE, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${key}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) {
+    const err: any = new Error(`Groq API error: ${res.status}`);
+    err.status = res.status;
+    err.code = res.statusText;
+    throw err;
+  }
+  return res.json();
+}
+
 function createGeminiClient(specificKey?: string): GoogleGenAI | null {
   const keyInfo = specificKey ? { key: specificKey } : keyPool.getNextKey();
   if (!keyInfo?.key) {
