@@ -2061,6 +2061,35 @@ async function scrapeDomainContactFallback(domain: string): Promise<{ emails: st
     }
   }
 
+  // Jina AI fallback: if direct fetches found nothing, try the Jina reader proxy
+  if (emails.length === 0 && phones.length === 0) {
+    const jinaController = new AbortController();
+    const jinaTimeoutId = setTimeout(() => jinaController.abort(), 4500);
+    try {
+      const jinaRes = await fetch(`https://r.jina.ai/http://${domain}`, {
+        headers,
+        signal: jinaController.signal,
+      });
+      clearTimeout(jinaTimeoutId);
+      if (jinaRes.ok) {
+        const jinaText = await jinaRes.text();
+
+        // Emails (filtered to @domain or subdomains, ignoring system/ignored emails)
+        for (const m of jinaText.matchAll(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g)) {
+          addEmail(m[0]);
+        }
+
+        // US/international phone numbers
+        for (const m of jinaText.matchAll(/(?:\+?\d{1,3}[-.\s]?)?(?:\(\d{3}\)[-.\s]\d{3}[-.\s]\d{4}|\d{3}[-.\s]\d{3}[-.\s]\d{4}|\+\d{10,13})/g)) {
+          addPhone(m[0]);
+        }
+      }
+    } catch {
+      // Timeout, HTTP error, or network failure — silently ignored
+      clearTimeout(jinaTimeoutId);
+    }
+  }
+
   return { emails, phones };
 }
 
