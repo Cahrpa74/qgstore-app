@@ -832,11 +832,42 @@ async function verifyMXRecord(domain: string): Promise<'MX_OK' | 'INVALID'> {
   }
 }
 
-async function verifyEmailStatus(email: string): Promise<string> {
+async function verifyEmailStatus(email: string, emailType?: string): Promise<string> {
   if (!email || !email.includes('@')) return 'INVALID';
   const domain = email.split('@')[1]?.toLowerCase();
   if (!domain || PLACEHOLDER_DOMAINS.has(domain)) return 'INVALID';
 
+  // If email is already VERIFIED, skip paid verification APIs and use the free MX check directly to save API credits.
+  if (emailType === 'VERIFIED') {
+    if (domain) {
+      const mxResult = await verifyMXRecord(domain);
+      return mxResult;
+    }
+    return 'INVALID';
+  }
+
+  // For PATTERN emails (or when emailType is not 'VERIFIED'): try MillionVerifier first.
+  const millionVerifierKey = process.env.MILLIONVERIFIER_API_KEY;
+  if (millionVerifierKey) {
+    try {
+      const res = await fetch(
+        `https://api.millionverifier.com/api/v3/?api=${encodeURIComponent(millionVerifierKey)}&email=${encodeURIComponent(email)}&timeout=10`,
+        { signal: AbortSignal.timeout(10000) },
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { result?: string };
+        const result = (data.result || '').toLowerCase();
+        if (result === 'ok') return 'VALID';
+        if (result === 'catch_all') return 'CATCH_ALL';
+        if (result === 'invalid' || result === 'disposable') return 'INVALID';
+        // Otherwise (or if error / out of credits) fall back to the next check.
+      }
+    } catch {
+      // Fall through to ZeroBounce on any failure
+    }
+  }
+
+  // Next check ZeroBounce (existing logic).
   const apiKey = process.env.EMAIL_VERIFIER_API_KEY;
   if (apiKey) {
     try {
@@ -1935,7 +1966,7 @@ async function sanitizeLeadGenResult(
     const verifiedOnLinkedIn = Boolean(linkedinUrl) || Boolean(l?.verifiedOnLinkedIn);
 
     const emailInfo = classifyAndSanitizeEmail(l?.email_placeholder, domain, siteEmails, name);
-    const emailStatus = await verifyEmailStatus(emailInfo.email);
+    const emailStatus = await verifyEmailStatus(emailInfo.email, emailInfo.type);
     leads.push({
       name,
       role,
