@@ -1821,6 +1821,77 @@ function computeMissingRoles(targetRoles: string[], leads: LeadItem[]): string[]
   });
 }
 
+/**
+ * Lightweight direct-website fallback scraper.
+ * Fetches the domain homepage and a contact page, extracts emails matching the domain
+ * and phone numbers, with a 4-second AbortController timeout per request.
+ * All failures are swallowed so the pipeline never breaks or slows down.
+ */
+async function scrapeDomainContactFallback(domain: string): Promise<{ emails: string[]; phones: string[] }> {
+  const emails: string[] = [];
+  const phones: string[] = [];
+  const seenEmail = new Set<string>();
+  const seenPhone = new Set<string>();
+
+  const addEmail = (raw: string) => {
+    const clean = cleanEmail(raw).toLowerCase().trim();
+    if (!clean || !clean.includes('@') || isIgnoredEmail(clean)) return;
+    const [, emailDom = ''] = clean.split('@');
+    if (!emailDom) return;
+    // Keep only emails matching the target domain (or a subdomain of it)
+    if (emailDom !== domain && !emailDom.endsWith(`.${domain}`)) return;
+    if (!seenEmail.has(clean)) {
+      seenEmail.add(clean);
+      emails.push(clean);
+    }
+  };
+
+  const addPhone = (raw: string) => {
+    const trimmed = raw.trim();
+    const key = normalizePhoneKey(trimmed);
+    if (key.length < 7 || seenPhone.has(key)) return;
+    seenPhone.add(key);
+    phones.push(trimmed);
+  };
+
+  const headers = { 'User-Agent': BROWSER_UA };
+  // Try the homepage, then /contact-us, then /contact as a fallback
+  const urls = [`https://${domain}`, `https://${domain}/contact-us`, `https://${domain}/contact`];
+
+  for (const url of urls) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 4000);
+    try {
+      const res = await fetch(url, { headers, signal: controller.signal });
+      clearTimeout(timeoutId);
+      if (!res.ok) continue;
+      const html = await res.text();
+      const decoded = decodeHtmlContactEntities(html);
+
+      // Emails from mailto: links and plain text
+      for (const m of decoded.matchAll(/mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/gi)) {
+        addEmail(m[1]);
+      }
+      for (const m of decoded.matchAll(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g)) {
+        addEmail(m[0]);
+      }
+
+      // US/international phone numbers
+      for (const m of decoded.matchAll(/(?:\+?\d{1,3}[-.\s]?)?(?:\(\d{3}\)[-.\s]\d{3}[-.\s]\d{4}|\d{3}[-.\s]\d{3}[-.\s]\d{4}|\+\d{10,13})/g)) {
+        addPhone(m[0]);
+      }
+
+      // Stop early if we already found useful contact info
+      if (emails.length > 0 || phones.length > 0) break;
+    } catch {
+      // Blocked/failed/timeout fetch — try the next URL
+      clearTimeout(timeoutId);
+    }
+  }
+
+  return { emails, phones };
+}
+
 async function sanitizeLeadGenResult(
   rawItem: Record<string, unknown>,
   target: { company: string; domain: string },
@@ -1872,7 +1943,7 @@ async function sanitizeLeadGenResult(
       ? rawItem.companyName.trim()
       : brandName || target.company || target.domain;
 
-  const siteEmails = sortAndDedupeEmails([
+  let siteEmails = sortAndDedupeEmails([
     ...(intel?.emails ?? []).filter((e) =>
       isEmailRelevantToCompany(e, domain, rawRedirected || '', resolvedCompanyName, brandName || '')
     ),
@@ -1884,12 +1955,27 @@ async function sanitizeLeadGenResult(
       : []),
   ]).slice(0, 10);
 
-  const phones = dedupePhones([
+  let phones = dedupePhones([
     ...(intel?.phones ?? []),
     ...(Array.isArray(rawIntel.phones)
       ? rawIntel.phones.filter((p): p is string => typeof p === 'string' && p.trim().length > 5)
       : []),
   ]).slice(0, 5);
+
+  // Lightweight direct-website fallback: only when domain is present and no public emails found yet
+  try {
+    if (domain && siteEmails.length === 0) {
+      const fallback = await scrapeDomainContactFallback(domain);
+      if (fallback.emails.length > 0) {
+        siteEmails = sortAndDedupeEmails([...siteEmails, ...fallback.emails]).slice(0, 10);
+      }
+      if (phones.length === 0 && fallback.phones.length > 0) {
+        phones = dedupePhones([...phones, ...fallback.phones]).slice(0, 5);
+      }
+    }
+  } catch {
+    // Fallback failure must never break or slow down the pipeline
+  }
 
   const socialLinks = Array.from(
     new Set([
