@@ -404,6 +404,271 @@ async function callGroqApi(key: string, body: unknown, signal?: AbortSignal): Pr
   return res.json();
 }
 
+// ---------------------------------------------------------------------------
+// Shared OpenAI-compatible key pool loader
+// ---------------------------------------------------------------------------
+
+function loadApiKeys(envNames: string[]): string[] {
+  const seen = new Set<string>();
+  const keys: string[] = [];
+  for (const raw of envNames.map((n) => process.env[n]).filter(Boolean)) {
+    const parts = String(raw).split(/[,;\\n]+/);
+    for (const part of parts) {
+      const k = part.trim();
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        keys.push(k);
+      }
+    }
+  }
+  return keys;
+}
+
+interface OpenAIKeyState {
+  key: string;
+  cooldownUntil: number;
+  failures: number;
+}
+
+class OpenAIKeyPool {
+  private keys: OpenAIKeyState[] = [];
+  private currentIndex = 0;
+
+  constructor(keys: string[]) {
+    this.refreshKeys(keys);
+  }
+
+  refreshKeys(keys: string[]) {
+    const existingMap = new Map(this.keys.map((k) => [k.key, k]));
+    this.keys = keys.map((key) => existingMap.get(key) || { key, cooldownUntil: 0, failures: 0 });
+  }
+
+  getKeyCount(): number {
+    return this.keys.length;
+  }
+
+  getNextKey(): { key: string; index: number } | null {
+    if (this.keys.length === 0) return null;
+    const now = Date.now();
+    for (let i = 0; i < this.keys.length; i++) {
+      const idx = (this.currentIndex + i) % this.keys.length;
+      if (this.keys[idx].cooldownUntil <= now) {
+        this.currentIndex = (idx + 1) % this.keys.length;
+        return { key: this.keys[idx].key, index: idx };
+      }
+    }
+    // All cooling down, pick earliest
+    let earliestIdx = 0;
+    let minTime = Infinity;
+    for (let i = 0; i < this.keys.length; i++) {
+      if (this.keys[i].cooldownUntil < minTime) {
+        minTime = this.keys[i].cooldownUntil;
+        earliestIdx = i;
+      }
+    }
+    return { key: this.keys[earliestIdx].key, index: earliestIdx };
+  }
+
+  markCooldown(key: string, seconds = 60) {
+    const item = this.keys.find((k) => k.key === key);
+    if (item) {
+      item.cooldownUntil = Date.now() + seconds * 1000;
+      item.failures++;
+      console.warn(`[OpenAIKeyPool] key ending in ...${key.slice(-4)} hit a rate-limit/auth error. Cooling down for ${seconds}s.`);
+    }
+  }
+
+  markSuccess(key: string) {
+    const item = this.keys.find((k) => k.key === key);
+    if (item) {
+      item.cooldownUntil = 0;
+    }
+  }
+}
+
+const CEREBRAS_API_BASE = 'https://api.cerebras.ai/v1/chat/completions';
+const cerebrasKeys = loadApiKeys(['CEREBRAS_API_KEYS', 'CEREBRAS_API_KEY']);
+const cerebrasKeyPool = new OpenAIKeyPool(cerebrasKeys);
+
+const SAMBANOVA_API_BASE = 'https://api.sambanova.ai/v1/chat/completions';
+const sambanovaKeys = loadApiKeys(['SAMBANOVA_API_KEYS', 'SAMBANOVA_API_KEY']);
+const sambanovaKeyPool = new OpenAIKeyPool(sambanovaKeys);
+
+const MISTRAL_API_BASE = 'https://api.mistral.ai/v1/chat/completions';
+const mistralKeys = loadApiKeys(['MISTRAL_API_KEYS', 'MISTRAL_API_KEY']);
+const mistralKeyPool = new OpenAIKeyPool(mistralKeys);
+
+const OPENROUTER_API_BASE = 'https://openrouter.ai/api/v1/chat/completions';
+const openrouterKeys = loadApiKeys(['OPENROUTER_API_KEYS', 'OPENROUTER_API_KEY']);
+const openrouterKeyPool = new OpenAIKeyPool(openrouterKeys);
+
+function isRetriableOpenAIError(err: any): boolean {
+  const msg = String(err?.message || err || '').toLowerCase();
+  const status = typeof err?.status === 'number' ? err.status : 0;
+  const code = typeof err?.code === 'string' ? err.code : '';
+  if (status === 429 || status === 401 || status === 403) return true;
+  if (msg.includes('rate_limit') || msg.includes('rate limit') || msg.includes('quota') || msg.includes('auth') || msg.includes('unauthorized') || msg.includes('forbidden')) return true;
+  if (code === 'rate_limit_exceeded' || code === 'quota_exceeded') return true;
+  if (err?.code === 'ECONNREFUSED' || err?.code === 'ETIMEDOUT' || err?.code === 'ENOTFOUND') return true;
+  if (err?.name === 'AbortError' || err?.name === 'TimeoutError') return true;
+  return false;
+}
+
+async function callOpenAICompatibleApi(
+  key: string,
+  endpoint: string,
+  model: string,
+  body: unknown,
+  extraHeaders: Record<string, string> = {},
+  signal?: AbortSignal
+): Promise<any> {
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${key}`,
+      'Content-Type': 'application/json',
+      ...extraHeaders,
+    },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) {
+    const err: any = new Error(`OpenAI-compatible API error: ${res.status}`);
+    err.status = res.status;
+    err.code = res.statusText;
+    throw err;
+  }
+  return res.json();
+}
+
+async function runWithCerebrasKeyRotation<T>(
+  fn: (key: string) => Promise<T>
+): Promise<T | null> {
+  if (cerebrasKeyPool.getKeyCount() === 0) {
+    console.warn('[Cerebras] No Cerebras API keys are configured. Skipping Cerebras request.');
+    return null;
+  }
+  let lastErr: any = null;
+  const maxAttempts = Math.max(1, cerebrasKeyPool.getKeyCount());
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const keyInfo = cerebrasKeyPool.getNextKey();
+    if (!keyInfo) break;
+    try {
+      const res = await fn(keyInfo.key);
+      cerebrasKeyPool.markSuccess(keyInfo.key);
+      return res;
+    } catch (err: any) {
+      lastErr = err;
+      if (isRetriableOpenAIError(err)) {
+        cerebrasKeyPool.markCooldown(keyInfo.key, 60);
+        if (attempt < maxAttempts - 1) {
+          console.warn(`[Cerebras] Request failed on key ...${keyInfo.key.slice(-4)} (attempt ${attempt + 1}/${maxAttempts}). Rotating to next key...`);
+          continue;
+        }
+      }
+      break;
+    }
+  }
+  console.warn(`[Cerebras] All Cerebras keys failed or unavailable. Last error: ${lastErr?.message || String(lastErr)}`);
+  return null;
+}
+
+async function runWithSambaNovaKeyRotation<T>(
+  fn: (key: string) => Promise<T>
+): Promise<T | null> {
+  if (sambanovaKeyPool.getKeyCount() === 0) {
+    console.warn('[SambaNova] No SambaNova API keys are configured. Skipping SambaNova request.');
+    return null;
+  }
+  let lastErr: any = null;
+  const maxAttempts = Math.max(1, sambanovaKeyPool.getKeyCount());
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const keyInfo = sambanovaKeyPool.getNextKey();
+    if (!keyInfo) break;
+    try {
+      const res = await fn(keyInfo.key);
+      sambanovaKeyPool.markSuccess(keyInfo.key);
+      return res;
+    } catch (err: any) {
+      lastErr = err;
+      if (isRetriableOpenAIError(err)) {
+        sambanovaKeyPool.markCooldown(keyInfo.key, 60);
+        if (attempt < maxAttempts - 1) {
+          console.warn(`[SambaNova] Request failed on key ...${keyInfo.key.slice(-4)} (attempt ${attempt + 1}/${maxAttempts}). Rotating to next key...`);
+          continue;
+        }
+      }
+      break;
+    }
+  }
+  console.warn(`[SambaNova] All SambaNova keys failed or unavailable. Last error: ${lastErr?.message || String(lastErr)}`);
+  return null;
+}
+
+async function runWithMistralKeyRotation<T>(
+  fn: (key: string) => Promise<T>
+): Promise<T | null> {
+  if (mistralKeyPool.getKeyCount() === 0) {
+    console.warn('[Mistral] No Mistral API keys are configured. Skipping Mistral request.');
+    return null;
+  }
+  let lastErr: any = null;
+  const maxAttempts = Math.max(1, mistralKeyPool.getKeyCount());
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const keyInfo = mistralKeyPool.getNextKey();
+    if (!keyInfo) break;
+    try {
+      const res = await fn(keyInfo.key);
+      mistralKeyPool.markSuccess(keyInfo.key);
+      return res;
+    } catch (err: any) {
+      lastErr = err;
+      if (isRetriableOpenAIError(err)) {
+        mistralKeyPool.markCooldown(keyInfo.key, 60);
+        if (attempt < maxAttempts - 1) {
+          console.warn(`[Mistral] Request failed on key ...${keyInfo.key.slice(-4)} (attempt ${attempt + 1}/${maxAttempts}). Rotating to next key...`);
+          continue;
+        }
+      }
+      break;
+    }
+  }
+  console.warn(`[Mistral] All Mistral keys failed or unavailable. Last error: ${lastErr?.message || String(lastErr)}`);
+  return null;
+}
+
+async function runWithOpenRouterKeyRotation<T>(
+  fn: (key: string) => Promise<T>
+): Promise<T | null> {
+  if (openrouterKeyPool.getKeyCount() === 0) {
+    console.warn('[OpenRouter] No OpenRouter API keys are configured. Skipping OpenRouter request.');
+    return null;
+  }
+  let lastErr: any = null;
+  const maxAttempts = Math.max(1, openrouterKeyPool.getKeyCount());
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const keyInfo = openrouterKeyPool.getNextKey();
+    if (!keyInfo) break;
+    try {
+      const res = await fn(keyInfo.key);
+      openrouterKeyPool.markSuccess(keyInfo.key);
+      return res;
+    } catch (err: any) {
+      lastErr = err;
+      if (isRetriableOpenAIError(err)) {
+        openrouterKeyPool.markCooldown(keyInfo.key, 60);
+        if (attempt < maxAttempts - 1) {
+          console.warn(`[OpenRouter] Request failed on key ...${keyInfo.key.slice(-4)} (attempt ${attempt + 1}/${maxAttempts}). Rotating to next key...`);
+          continue;
+        }
+      }
+      break;
+    }
+  }
+  console.warn(`[OpenRouter] All OpenRouter keys failed or unavailable. Last error: ${lastErr?.message || String(lastErr)}`);
+  return null;
+}
+
 function createGeminiClient(specificKey?: string): GoogleGenAI | null {
   const keyInfo = specificKey ? { key: specificKey } : keyPool.getNextKey();
   if (!keyInfo?.key) {
@@ -2406,19 +2671,47 @@ async function executeWithFallback(
   expected: 'object' | 'array',
   responseSchema: Record<string, unknown>
 ) {
-  let currentAi = ai;
-  const candidates = getExecutionCandidates(mode);
+  const useGrounding = mode === 'paid';
+  const prompt = await buildPrompt(useGrounding);
+
   let lastError: ParsedApiError | null = null;
   const tierNotes: string[] = [];
+  let fallbackApplied = false;
+
+  const extractText = (provider: string, res: any): string | null => {
+    if (!res) return null;
+    if (typeof res.text === 'string') return res.text;
+    if (Array.isArray(res.choices) && res.choices.length > 0) {
+      const c = res.choices[0];
+      if (c?.message?.content) return c.message.content;
+      if (c?.text) return c.text;
+    }
+    console.warn(`[${provider}] Unexpected response shape, cannot extract text.`);
+    return null;
+  };
+
+  const parseResponse = (provider: string, res: any): { ok: boolean; data: unknown } => {
+    const text = extractText(provider, res);
+    if (!text) return { ok: false, data: expected === 'array' ? [] : {} };
+    let parsed = tryParseJson(text, expected);
+    if (!parsed && text) {
+      parsed = expected === 'array' ? [] : {};
+    }
+    return { ok: true, data: parsed ?? (expected === 'array' ? [] : {}) };
+  };
+
+  // -----------------------------------------------------------------------
+  // Stage 1: Gemini
+  // -----------------------------------------------------------------------
+  let currentAi = ai;
+  const candidates = getExecutionCandidates(mode);
   let keyRotationAttempts = 0;
   const maxKeyRotations = Math.max(3, keyPool.getKeyCount());
 
   for (let i = 0; i < candidates.length; i++) {
     const candidate = candidates[i];
     try {
-      const prompt = await buildPrompt(candidate.useSearchGrounding);
-
-      const config = candidate.useSearchGrounding
+      const config = useGrounding
         ? {
             tools: [{ googleSearch: {} }],
             ...(candidate.model === 'gemini-4-hydrogen'
@@ -2444,27 +2737,21 @@ async function executeWithFallback(
           | Array<{ web?: { uri?: string; title?: string } }>
           | undefined) ?? [];
 
-      let parsedData = tryParseJson(response.text, expected);
-      if (!parsedData && response.text) {
-        try {
-          parsedData = await formatUnstructuredToJson(currentAi, response.text, expected, responseSchema);
-        } catch {
-          parsedData = expected === 'array' ? [] : {};
-        }
-      }
+      const parsed = parseResponse('Gemini', response);
+      if (!parsed.ok) throw { message: 'Empty Gemini response', status: 500, isQuotaExhausted: false };
 
       return {
-        parsedData: parsedData ?? (expected === 'array' ? [] : {}),
+        parsedData: parsed.data,
         modelUsed: candidate.model,
-        grounded: candidate.useSearchGrounding,
-        fallbackApplied: i > 0 || keyRotationAttempts > 0,
+        grounded: useGrounding,
+        fallbackApplied,
         groundingChunks,
         tierNotes,
       };
     } catch (error: unknown) {
       const parsedErr = parseGeminiError(error);
       lastError = parsedErr;
-      tierNotes.push(`${candidate.model}(search=${candidate.useSearchGrounding}):${parsedErr.status}`);
+      tierNotes.push(`Gemini ${candidate.model}:${parsedErr.status}`);
 
       if (parsedErr.status === 402 && keyPool.getKeyCount() > 1 && keyRotationAttempts < maxKeyRotations) {
         keyRotationAttempts++;
@@ -2507,12 +2794,105 @@ async function executeWithFallback(
 
       if (canFallback) {
         console.warn(
-          `Tier fallback (${candidate.model}, grounding=${candidate.useSearchGrounding}) -> status ${parsedErr.status}: ${parsedErr.message}`
+          `Gemini tier fallback (${candidate.model}) -> status ${parsedErr.status}: ${parsedErr.message}`
         );
         continue;
       }
 
-      throw parsedErr;
+      break;
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // Stage 2: OpenAI-compatible providers (Groq -> Cerebras -> SambaNova -> Mistral -> OpenRouter)
+  // -----------------------------------------------------------------------
+  const openaiProviders = [
+    {
+      name: 'Groq',
+      runRotation: runWithGroqKeyRotation,
+      callApi: (key: string) =>
+        callOpenAICompatibleApi(key, GROQ_API_BASE, 'llama-3.3-70b-versatile', {
+          model: 'llama-3.3-70b-versatile',
+          messages: [{ role: 'user', content: prompt }],
+          temperature: 0.2,
+        }),
+    },
+    {
+      name: 'Cerebras',
+      runRotation: runWithCerebrasKeyRotation,
+      callApi: (key: string) =>
+        callOpenAICompatibleApi(key, CEREBRAS_API_BASE, 'llama-3.3-70b', {
+          model: 'llama-3.3-70b',
+          messages: [{ role: 'user', content: prompt }],
+          temperature: 0.2,
+        }),
+    },
+    {
+      name: 'SambaNova',
+      runRotation: runWithSambaNovaKeyRotation,
+      callApi: (key: string) =>
+        callOpenAICompatibleApi(key, SAMBANOVA_API_BASE, 'Meta-Llama-3.3-70B-Instruct', {
+          model: 'Meta-Llama-3.3-70B-Instruct',
+          messages: [{ role: 'user', content: prompt }],
+          temperature: 0.2,
+        }),
+    },
+    {
+      name: 'Mistral',
+      runRotation: runWithMistralKeyRotation,
+      callApi: (key: string) =>
+        callOpenAICompatibleApi(key, MISTRAL_API_BASE, 'mistral-small-latest', {
+          model: 'mistral-small-latest',
+          messages: [{ role: 'user', content: prompt }],
+          temperature: 0.2,
+        }),
+    },
+    {
+      name: 'OpenRouter',
+      runRotation: runWithOpenRouterKeyRotation,
+      callApi: (key: string) =>
+        callOpenAICompatibleApi(
+          key,
+          OPENROUTER_API_BASE,
+          'meta-llama/llama-3.3-70b-instruct:free',
+          {
+            model: 'meta-llama/llama-3.3-70b-instruct:free',
+            messages: [{ role: 'user', content: prompt }],
+            temperature: 0.2,
+          },
+          {
+            'HTTP-Referer': 'https://qgstore.shop',
+            'X-Title': 'qgstore-app',
+          }
+        ),
+    },
+  ];
+
+  for (const provider of openaiProviders) {
+    if (!provider.runRotation) continue;
+    const result = await provider.runRotation(async (key: string) => {
+      const res = await provider.callApi(key);
+      return res;
+    });
+
+    if (result) {
+      const parsed = parseResponse(provider.name, result);
+      if (parsed.ok) {
+        fallbackApplied = true;
+        tierNotes.push(`${provider.name}:200`);
+        return {
+          parsedData: parsed.data,
+          modelUsed: provider.name,
+          grounded: false,
+          fallbackApplied,
+          groundingChunks: [],
+          tierNotes,
+        };
+      }
+      lastError = { message: `${provider.name}: empty response`, status: 500, isQuotaExhausted: false };
+      tierNotes.push(`${provider.name}:empty`);
+    } else {
+      tierNotes.push(`${provider.name}:unavailable`);
     }
   }
 
