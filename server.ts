@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { config as dotenvConfig } from 'dotenv';
 import express from 'express';
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { decodeRawTextForEmails, sanitizeAndFilterEmail, isGenericRoleEmail } from './src/utils/emailPipeline';
 
 // Load environment variables with correct precedence:
@@ -685,6 +686,26 @@ function createGeminiClient(specificKey?: string): GoogleGenAI | null {
 }
 
 let dbPool: mysql.Pool | null = null;
+let supabase: SupabaseClient | null = null;
+
+function initSupabase() {
+  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+  const supabaseKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
+
+  const configured = Boolean(supabaseUrl && supabaseKey && (supabaseUrl.startsWith('http://') || supabaseUrl.startsWith('https://')));
+
+  if (!configured) {
+    console.log('[Supabase] Not configured: SUPABASE_URL/VITE_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY/VITE_SUPABASE_ANON_KEY are missing or invalid.');
+    return;
+  }
+
+  try {
+    supabase = createClient(supabaseUrl, supabaseKey);
+    console.log('[Supabase] Client initialized and configured.');
+  } catch (err: any) {
+    console.warn('[Supabase] Client init failed:', err.message);
+  }
+}
 
 function initDatabase() {
   const dbUrl = process.env.DATABASE_URL;
@@ -731,26 +752,112 @@ function initDatabase() {
   }
 }
 
+interface ExtractedLeadRow {
+  event_name: string;
+  company_name: string;
+  domain: string;
+  website_url: string;
+  contact_name: string;
+  job_title: string;
+  email: string;
+  phone: string;
+  booth: string;
+  source: string;
+  status: string;
+}
+
+function normalizeExtractedLeadRow(result: LeadGenResult, lead: any): ExtractedLeadRow {
+  const companyName = result.companyName || result.domain || 'Unknown';
+  const domain = result.domain || '';
+  const companyIntel: CompanyIntel = result.companyIntel || ({} as CompanyIntel);
+  const websiteUrl = companyIntel.websiteUrl || (domain ? `https://${domain}` : '');
+  const phones = Array.isArray(companyIntel.phones) ? companyIntel.phones.join(' | ') : '';
+  const source = lead.sourceUrl || websiteUrl || '';
+
+  return {
+    event_name: companyName,
+    company_name: companyName,
+    domain: domain,
+    website_url: websiteUrl,
+    contact_name: lead.name || '',
+    job_title: lead.role || '',
+    email: lead.email_placeholder || '',
+    phone: phones,
+    booth: '',
+    source: source,
+    status: result.statusDetail || 'new',
+  };
+}
+
 async function saveLeadsToDatabase(result: LeadGenResult, industry?: string) {
-  if (!dbPool) return;
+  if (!dbPool && !supabase) return;
+
+  // --- MySQL persistence (unchanged) ---
+  if (dbPool) {
+    try {
+      const leadsJson = JSON.stringify(result.leads || []);
+      const intelJson = JSON.stringify(result.companyIntel || {});
+      await dbPool.query(
+        `INSERT INTO leads_history (company_name, domain, industry, total_leads, leads_json, company_intel_json)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          result.companyName || '',
+          result.domain || '',
+          industry || result.companyIntel?.industry || '',
+          result.leads?.length || 0,
+          leadsJson,
+          intelJson
+        ]
+      );
+      console.log(`[Database] Persisted ${result.leads?.length || 0} leads for ${result.companyName || result.domain}`);
+    } catch (err: any) {
+      console.warn('[Database] Save leads warning:', err.message);
+    }
+  }
+
+  // --- Supabase extracted_leads persistence ---
+  if (!supabase) return;
   try {
-    const leadsJson = JSON.stringify(result.leads || []);
-    const intelJson = JSON.stringify(result.companyIntel || {});
-    await dbPool.query(
-      `INSERT INTO leads_history (company_name, domain, industry, total_leads, leads_json, company_intel_json)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [
-        result.companyName || '',
-        result.domain || '',
-        industry || result.companyIntel?.industry || '',
-        result.leads?.length || 0,
-        leadsJson,
-        intelJson
-      ]
-    );
-    console.log(`[Database] Persisted ${result.leads?.length || 0} leads for ${result.companyName || result.domain}`);
+    const rows: ExtractedLeadRow[] = (result.leads || []).map((lead) => normalizeExtractedLeadRow(result, lead));
+
+    // If no per-lead rows, still record a company-level row
+    const insertRows = rows.length > 0 ? rows : [normalizeExtractedLeadRow(result, { name: '', role: '', email_placeholder: '', sourceUrl: '' })];
+
+    const { error } = await supabase
+      .from('extracted_leads')
+      .insert(insertRows);
+
+    if (error) {
+      // Gracefully handle duplicate-key (23505) by inserting rows one-by-one, skipping duplicates
+      if (error.code === '23505') {
+        console.warn(`[Supabase] Duplicate key detected on batch insert for ${result.companyName || result.domain}. Inserting rows individually...`);
+        let inserted = 0;
+        let skipped = 0;
+        for (const row of insertRows) {
+          try {
+            const { error: singleErr } = await supabase.from('extracted_leads').insert([row]);
+            if (singleErr) {
+              if (singleErr.code === '23505') {
+                skipped++;
+                continue;
+              }
+              console.error(`[Supabase] Insert error for row: message="${singleErr.message}", code="${singleErr.code}", details="${singleErr.details}"`);
+            } else {
+              inserted++;
+            }
+          } catch (err: any) {
+            console.error(`[Supabase] Insert exception for row: message="${err.message}", code="${err.code}", details="${err.details}"`);
+          }
+        }
+        console.log(`[Supabase] Individually inserted ${inserted}, skipped ${skipped} duplicate rows for ${result.companyName || result.domain}`);
+      } else {
+        console.error(`[Supabase] Insert failed for ${result.companyName || result.domain}: message="${error.message}", code="${error.code}", details="${error.details}"`);
+      }
+    } else {
+      console.log(`[Supabase] Persisted ${insertRows.length} lead row(s) for ${result.companyName || result.domain}`);
+    }
   } catch (err: any) {
-    console.warn('[Database] Save leads warning:', err.message);
+    console.error(`[Supabase] Insert exception for ${result.companyName || result.domain}: message="${err.message}", code="${err.code}", details="${err.details}"`);
   }
 }
 
@@ -2911,9 +3018,30 @@ async function startServer() {
   app.use(express.json({ limit: '1mb' }));
 
   initDatabase();
+  initSupabase();
 
   app.get('/api/keys/status', (_req, res) => {
     res.json(keyPool.getStatus());
+  });
+
+  app.get('/api/supabase-health', async (_req, res) => {
+    const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+    const supabaseKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
+    const configured = Boolean(supabaseUrl && supabaseKey && (supabaseUrl.startsWith('http://') || supabaseUrl.startsWith('https://')));
+
+    if (!configured || !supabase) {
+      return res.json({ ok: false, configured: false, count_sample: null, error: 'Supabase not configured' });
+    }
+
+    try {
+      const { data, error } = await supabase.from('extracted_leads').select('id').limit(1);
+      if (error) {
+        return res.json({ ok: false, configured: true, count_sample: null, error: error.message });
+      }
+      return res.json({ ok: true, configured: true, count_sample: data ? data.length : 0, error: null });
+    } catch (err: any) {
+      return res.json({ ok: false, configured: true, count_sample: null, error: err?.message || String(err) });
+    }
   });
 
   app.get('/api/leads/history', async (_req, res) => {

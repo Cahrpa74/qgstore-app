@@ -2,6 +2,7 @@
 import "dotenv/config";
 import { config as dotenvConfig } from "dotenv";
 import express from "express";
+import { createClient } from "@supabase/supabase-js";
 
 // src/utils/emailPipeline.ts
 var ITALIAN_PEC_DOMAINS = [
@@ -193,6 +194,340 @@ var GeminiKeyPool = class {
   }
 };
 var keyPool = new GeminiKeyPool();
+function loadGroqApiKeys() {
+  const sources = [
+    process.env.GROQ_API_KEYS,
+    process.env.GROQ_API_KEY,
+    process.env.GROQ_API_KEY_2,
+    process.env.GROQ_API_KEY_3
+  ];
+  const seen = /* @__PURE__ */ new Set();
+  const keys = [];
+  for (const raw of sources) {
+    if (!raw) continue;
+    const parts = String(raw).split(/[,;\n]+/);
+    for (const part of parts) {
+      const k = part.trim();
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        keys.push(k);
+      }
+    }
+  }
+  return keys;
+}
+var GroqKeyPool = class {
+  constructor() {
+    this.keys = [];
+    this.currentIndex = 0;
+    this.refreshKeys();
+  }
+  refreshKeys() {
+    const keys = loadGroqApiKeys();
+    const existingMap = new Map(this.keys.map((k) => [k.key, k]));
+    this.keys = keys.map((key) => existingMap.get(key) || { key, cooldownUntil: 0, failures: 0 });
+  }
+  getKeyCount() {
+    return this.keys.length;
+  }
+  getNextKey() {
+    if (this.keys.length === 0) return null;
+    const now = Date.now();
+    for (let i = 0; i < this.keys.length; i++) {
+      const idx = (this.currentIndex + i) % this.keys.length;
+      if (this.keys[idx].cooldownUntil <= now) {
+        this.currentIndex = (idx + 1) % this.keys.length;
+        return { key: this.keys[idx].key, index: idx };
+      }
+    }
+    let earliestIdx = 0;
+    let minTime = Infinity;
+    for (let i = 0; i < this.keys.length; i++) {
+      if (this.keys[i].cooldownUntil < minTime) {
+        minTime = this.keys[i].cooldownUntil;
+        earliestIdx = i;
+      }
+    }
+    return { key: this.keys[earliestIdx].key, index: earliestIdx };
+  }
+  markCooldown(key, seconds = 60) {
+    const item = this.keys.find((k) => k.key === key);
+    if (item) {
+      item.cooldownUntil = Date.now() + seconds * 1e3;
+      item.failures++;
+      console.warn(`[GroqKeyPool] Groq key ending in ...${key.slice(-4)} hit a rate-limit/auth error. Cooling down for ${seconds}s.`);
+    }
+  }
+  markSuccess(key) {
+    const item = this.keys.find((k) => k.key === key);
+    if (item) {
+      item.cooldownUntil = 0;
+    }
+  }
+};
+var groqKeyPool = new GroqKeyPool();
+var GROQ_API_BASE = "https://api.groq.com/openai/v1/chat/completions";
+function isRetriableGroqError(err) {
+  const msg = String(err?.message || err || "").toLowerCase();
+  const status = typeof err?.status === "number" ? err.status : 0;
+  const code = typeof err?.code === "string" ? err.code : "";
+  if (status === 429 || status === 401 || status === 403) return true;
+  if (msg.includes("rate_limit") || msg.includes("rate limit") || msg.includes("quota") || msg.includes("auth") || msg.includes("unauthorized") || msg.includes("forbidden")) return true;
+  if (code === "rate_limit_exceeded" || code === "quota_exceeded") return true;
+  if (err?.code === "ECONNREFUSED" || err?.code === "ETIMEDOUT" || err?.code === "ENOTFOUND") return true;
+  if (err?.name === "AbortError" || err?.name === "TimeoutError") return true;
+  return false;
+}
+async function runWithGroqKeyRotation(fn) {
+  if (groqKeyPool.getKeyCount() === 0) {
+    console.warn("[Groq] No Groq API keys are configured. Skipping Groq request.");
+    return null;
+  }
+  let lastErr = null;
+  const maxAttempts = Math.max(1, groqKeyPool.getKeyCount());
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const keyInfo = groqKeyPool.getNextKey();
+    if (!keyInfo) break;
+    try {
+      const res = await fn(keyInfo.key);
+      groqKeyPool.markSuccess(keyInfo.key);
+      return res;
+    } catch (err) {
+      lastErr = err;
+      if (isRetriableGroqError(err)) {
+        groqKeyPool.markCooldown(keyInfo.key, 60);
+        if (attempt < maxAttempts - 1) {
+          console.warn(`[Groq] Request failed on key ...${keyInfo.key.slice(-4)} (attempt ${attempt + 1}/${maxAttempts}). Rotating to next key...`);
+          continue;
+        }
+      }
+      break;
+    }
+  }
+  console.warn(`[Groq] All Groq keys failed or unavailable. Last error: ${lastErr?.message || String(lastErr)}`);
+  return null;
+}
+function loadApiKeys(envNames) {
+  const seen = /* @__PURE__ */ new Set();
+  const keys = [];
+  for (const raw of envNames.map((n) => process.env[n]).filter(Boolean)) {
+    const parts = String(raw).split(/[,;\\n]+/);
+    for (const part of parts) {
+      const k = part.trim();
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        keys.push(k);
+      }
+    }
+  }
+  return keys;
+}
+var OpenAIKeyPool = class {
+  constructor(keys) {
+    this.keys = [];
+    this.currentIndex = 0;
+    this.refreshKeys(keys);
+  }
+  refreshKeys(keys) {
+    const existingMap = new Map(this.keys.map((k) => [k.key, k]));
+    this.keys = keys.map((key) => existingMap.get(key) || { key, cooldownUntil: 0, failures: 0 });
+  }
+  getKeyCount() {
+    return this.keys.length;
+  }
+  getNextKey() {
+    if (this.keys.length === 0) return null;
+    const now = Date.now();
+    for (let i = 0; i < this.keys.length; i++) {
+      const idx = (this.currentIndex + i) % this.keys.length;
+      if (this.keys[idx].cooldownUntil <= now) {
+        this.currentIndex = (idx + 1) % this.keys.length;
+        return { key: this.keys[idx].key, index: idx };
+      }
+    }
+    let earliestIdx = 0;
+    let minTime = Infinity;
+    for (let i = 0; i < this.keys.length; i++) {
+      if (this.keys[i].cooldownUntil < minTime) {
+        minTime = this.keys[i].cooldownUntil;
+        earliestIdx = i;
+      }
+    }
+    return { key: this.keys[earliestIdx].key, index: earliestIdx };
+  }
+  markCooldown(key, seconds = 60) {
+    const item = this.keys.find((k) => k.key === key);
+    if (item) {
+      item.cooldownUntil = Date.now() + seconds * 1e3;
+      item.failures++;
+      console.warn(`[OpenAIKeyPool] key ending in ...${key.slice(-4)} hit a rate-limit/auth error. Cooling down for ${seconds}s.`);
+    }
+  }
+  markSuccess(key) {
+    const item = this.keys.find((k) => k.key === key);
+    if (item) {
+      item.cooldownUntil = 0;
+    }
+  }
+};
+var CEREBRAS_API_BASE = "https://api.cerebras.ai/v1/chat/completions";
+var cerebrasKeys = loadApiKeys(["CEREBRAS_API_KEYS", "CEREBRAS_API_KEY"]);
+var cerebrasKeyPool = new OpenAIKeyPool(cerebrasKeys);
+var SAMBANOVA_API_BASE = "https://api.sambanova.ai/v1/chat/completions";
+var sambanovaKeys = loadApiKeys(["SAMBANOVA_API_KEYS", "SAMBANOVA_API_KEY"]);
+var sambanovaKeyPool = new OpenAIKeyPool(sambanovaKeys);
+var MISTRAL_API_BASE = "https://api.mistral.ai/v1/chat/completions";
+var mistralKeys = loadApiKeys(["MISTRAL_API_KEYS", "MISTRAL_API_KEY"]);
+var mistralKeyPool = new OpenAIKeyPool(mistralKeys);
+var OPENROUTER_API_BASE = "https://openrouter.ai/api/v1/chat/completions";
+var openrouterKeys = loadApiKeys(["OPENROUTER_API_KEYS", "OPENROUTER_API_KEY"]);
+var openrouterKeyPool = new OpenAIKeyPool(openrouterKeys);
+function isRetriableOpenAIError(err) {
+  const msg = String(err?.message || err || "").toLowerCase();
+  const status = typeof err?.status === "number" ? err.status : 0;
+  const code = typeof err?.code === "string" ? err.code : "";
+  if (status === 429 || status === 401 || status === 403) return true;
+  if (msg.includes("rate_limit") || msg.includes("rate limit") || msg.includes("quota") || msg.includes("auth") || msg.includes("unauthorized") || msg.includes("forbidden")) return true;
+  if (code === "rate_limit_exceeded" || code === "quota_exceeded") return true;
+  if (err?.code === "ECONNREFUSED" || err?.code === "ETIMEDOUT" || err?.code === "ENOTFOUND") return true;
+  if (err?.name === "AbortError" || err?.name === "TimeoutError") return true;
+  return false;
+}
+async function callOpenAICompatibleApi(key, endpoint, model, body, extraHeaders = {}, signal) {
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+      ...extraHeaders
+    },
+    body: JSON.stringify(body),
+    signal
+  });
+  if (!res.ok) {
+    const err = new Error(`OpenAI-compatible API error: ${res.status}`);
+    err.status = res.status;
+    err.code = res.statusText;
+    throw err;
+  }
+  return res.json();
+}
+async function runWithCerebrasKeyRotation(fn) {
+  if (cerebrasKeyPool.getKeyCount() === 0) {
+    console.warn("[Cerebras] No Cerebras API keys are configured. Skipping Cerebras request.");
+    return null;
+  }
+  let lastErr = null;
+  const maxAttempts = Math.max(1, cerebrasKeyPool.getKeyCount());
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const keyInfo = cerebrasKeyPool.getNextKey();
+    if (!keyInfo) break;
+    try {
+      const res = await fn(keyInfo.key);
+      cerebrasKeyPool.markSuccess(keyInfo.key);
+      return res;
+    } catch (err) {
+      lastErr = err;
+      if (isRetriableOpenAIError(err)) {
+        cerebrasKeyPool.markCooldown(keyInfo.key, 60);
+        if (attempt < maxAttempts - 1) {
+          console.warn(`[Cerebras] Request failed on key ...${keyInfo.key.slice(-4)} (attempt ${attempt + 1}/${maxAttempts}). Rotating to next key...`);
+          continue;
+        }
+      }
+      break;
+    }
+  }
+  console.warn(`[Cerebras] All Cerebras keys failed or unavailable. Last error: ${lastErr?.message || String(lastErr)}`);
+  return null;
+}
+async function runWithSambaNovaKeyRotation(fn) {
+  if (sambanovaKeyPool.getKeyCount() === 0) {
+    console.warn("[SambaNova] No SambaNova API keys are configured. Skipping SambaNova request.");
+    return null;
+  }
+  let lastErr = null;
+  const maxAttempts = Math.max(1, sambanovaKeyPool.getKeyCount());
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const keyInfo = sambanovaKeyPool.getNextKey();
+    if (!keyInfo) break;
+    try {
+      const res = await fn(keyInfo.key);
+      sambanovaKeyPool.markSuccess(keyInfo.key);
+      return res;
+    } catch (err) {
+      lastErr = err;
+      if (isRetriableOpenAIError(err)) {
+        sambanovaKeyPool.markCooldown(keyInfo.key, 60);
+        if (attempt < maxAttempts - 1) {
+          console.warn(`[SambaNova] Request failed on key ...${keyInfo.key.slice(-4)} (attempt ${attempt + 1}/${maxAttempts}). Rotating to next key...`);
+          continue;
+        }
+      }
+      break;
+    }
+  }
+  console.warn(`[SambaNova] All SambaNova keys failed or unavailable. Last error: ${lastErr?.message || String(lastErr)}`);
+  return null;
+}
+async function runWithMistralKeyRotation(fn) {
+  if (mistralKeyPool.getKeyCount() === 0) {
+    console.warn("[Mistral] No Mistral API keys are configured. Skipping Mistral request.");
+    return null;
+  }
+  let lastErr = null;
+  const maxAttempts = Math.max(1, mistralKeyPool.getKeyCount());
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const keyInfo = mistralKeyPool.getNextKey();
+    if (!keyInfo) break;
+    try {
+      const res = await fn(keyInfo.key);
+      mistralKeyPool.markSuccess(keyInfo.key);
+      return res;
+    } catch (err) {
+      lastErr = err;
+      if (isRetriableOpenAIError(err)) {
+        mistralKeyPool.markCooldown(keyInfo.key, 60);
+        if (attempt < maxAttempts - 1) {
+          console.warn(`[Mistral] Request failed on key ...${keyInfo.key.slice(-4)} (attempt ${attempt + 1}/${maxAttempts}). Rotating to next key...`);
+          continue;
+        }
+      }
+      break;
+    }
+  }
+  console.warn(`[Mistral] All Mistral keys failed or unavailable. Last error: ${lastErr?.message || String(lastErr)}`);
+  return null;
+}
+async function runWithOpenRouterKeyRotation(fn) {
+  if (openrouterKeyPool.getKeyCount() === 0) {
+    console.warn("[OpenRouter] No OpenRouter API keys are configured. Skipping OpenRouter request.");
+    return null;
+  }
+  let lastErr = null;
+  const maxAttempts = Math.max(1, openrouterKeyPool.getKeyCount());
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const keyInfo = openrouterKeyPool.getNextKey();
+    if (!keyInfo) break;
+    try {
+      const res = await fn(keyInfo.key);
+      openrouterKeyPool.markSuccess(keyInfo.key);
+      return res;
+    } catch (err) {
+      lastErr = err;
+      if (isRetriableOpenAIError(err)) {
+        openrouterKeyPool.markCooldown(keyInfo.key, 60);
+        if (attempt < maxAttempts - 1) {
+          console.warn(`[OpenRouter] Request failed on key ...${keyInfo.key.slice(-4)} (attempt ${attempt + 1}/${maxAttempts}). Rotating to next key...`);
+          continue;
+        }
+      }
+      break;
+    }
+  }
+  console.warn(`[OpenRouter] All OpenRouter keys failed or unavailable. Last error: ${lastErr?.message || String(lastErr)}`);
+  return null;
+}
 function createGeminiClient(specificKey) {
   const keyInfo = specificKey ? { key: specificKey } : keyPool.getNextKey();
   if (!keyInfo?.key) {
@@ -208,6 +543,22 @@ function createGeminiClient(specificKey) {
   });
 }
 var dbPool = null;
+var supabase = null;
+function initSupabase() {
+  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "").trim();
+  const supabaseKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || "").trim();
+  const configured = Boolean(supabaseUrl && supabaseKey && (supabaseUrl.startsWith("http://") || supabaseUrl.startsWith("https://")));
+  if (!configured) {
+    console.log("[Supabase] Not configured: SUPABASE_URL/VITE_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY/VITE_SUPABASE_ANON_KEY are missing or invalid.");
+    return;
+  }
+  try {
+    supabase = createClient(supabaseUrl, supabaseKey);
+    console.log("[Supabase] Client initialized and configured.");
+  } catch (err) {
+    console.warn("[Supabase] Client init failed:", err.message);
+  }
+}
 function initDatabase() {
   const dbUrl = process.env.DATABASE_URL;
   const dbHost = process.env.DB_HOST || "localhost";
@@ -250,26 +601,85 @@ function initDatabase() {
     console.warn("[Database] Connection init notice:", err.message);
   }
 }
+function normalizeExtractedLeadRow(result, lead) {
+  const companyName = result.companyName || result.domain || "Unknown";
+  const domain = result.domain || "";
+  const companyIntel = result.companyIntel || {};
+  const websiteUrl = companyIntel.websiteUrl || (domain ? `https://${domain}` : "");
+  const phones = Array.isArray(companyIntel.phones) ? companyIntel.phones.join(" | ") : "";
+  const source = lead.sourceUrl || websiteUrl || "";
+  return {
+    event_name: companyName,
+    company_name: companyName,
+    domain,
+    website_url: websiteUrl,
+    contact_name: lead.name || "",
+    job_title: lead.role || "",
+    email: lead.email_placeholder || "",
+    phone: phones,
+    booth: "",
+    source,
+    status: result.statusDetail || "new"
+  };
+}
 async function saveLeadsToDatabase(result, industry) {
-  if (!dbPool) return;
+  if (!dbPool && !supabase) return;
+  if (dbPool) {
+    try {
+      const leadsJson = JSON.stringify(result.leads || []);
+      const intelJson = JSON.stringify(result.companyIntel || {});
+      await dbPool.query(
+        `INSERT INTO leads_history (company_name, domain, industry, total_leads, leads_json, company_intel_json)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          result.companyName || "",
+          result.domain || "",
+          industry || result.companyIntel?.industry || "",
+          result.leads?.length || 0,
+          leadsJson,
+          intelJson
+        ]
+      );
+      console.log(`[Database] Persisted ${result.leads?.length || 0} leads for ${result.companyName || result.domain}`);
+    } catch (err) {
+      console.warn("[Database] Save leads warning:", err.message);
+    }
+  }
+  if (!supabase) return;
   try {
-    const leadsJson = JSON.stringify(result.leads || []);
-    const intelJson = JSON.stringify(result.companyIntel || {});
-    await dbPool.query(
-      `INSERT INTO leads_history (company_name, domain, industry, total_leads, leads_json, company_intel_json)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [
-        result.companyName || "",
-        result.domain || "",
-        industry || result.companyIntel?.industry || "",
-        result.leads?.length || 0,
-        leadsJson,
-        intelJson
-      ]
-    );
-    console.log(`[Database] Persisted ${result.leads?.length || 0} leads for ${result.companyName || result.domain}`);
+    const rows = (result.leads || []).map((lead) => normalizeExtractedLeadRow(result, lead));
+    const insertRows = rows.length > 0 ? rows : [normalizeExtractedLeadRow(result, { name: "", role: "", email_placeholder: "", sourceUrl: "" })];
+    const { error } = await supabase.from("extracted_leads").insert(insertRows);
+    if (error) {
+      if (error.code === "23505") {
+        console.warn(`[Supabase] Duplicate key detected on batch insert for ${result.companyName || result.domain}. Inserting rows individually...`);
+        let inserted = 0;
+        let skipped = 0;
+        for (const row of insertRows) {
+          try {
+            const { error: singleErr } = await supabase.from("extracted_leads").insert([row]);
+            if (singleErr) {
+              if (singleErr.code === "23505") {
+                skipped++;
+                continue;
+              }
+              console.error(`[Supabase] Insert error for row: message="${singleErr.message}", code="${singleErr.code}", details="${singleErr.details}"`);
+            } else {
+              inserted++;
+            }
+          } catch (err) {
+            console.error(`[Supabase] Insert exception for row: message="${err.message}", code="${err.code}", details="${err.details}"`);
+          }
+        }
+        console.log(`[Supabase] Individually inserted ${inserted}, skipped ${skipped} duplicate rows for ${result.companyName || result.domain}`);
+      } else {
+        console.error(`[Supabase] Insert failed for ${result.companyName || result.domain}: message="${error.message}", code="${error.code}", details="${error.details}"`);
+      }
+    } else {
+      console.log(`[Supabase] Persisted ${insertRows.length} lead row(s) for ${result.companyName || result.domain}`);
+    }
   } catch (err) {
-    console.warn("[Database] Save leads warning:", err.message);
+    console.error(`[Supabase] Insert exception for ${result.companyName || result.domain}: message="${err.message}", code="${err.code}", details="${err.details}"`);
   }
 }
 function tryParseJson(rawText, expected) {
@@ -357,6 +767,10 @@ function normalizeDomain(raw) {
   if (!d || !d.includes(".") || d.includes(" ")) return "";
   if (PLACEHOLDER_DOMAINS.has(d)) return "";
   return d;
+}
+function cleanEmail(email) {
+  if (!email) return email;
+  return email.replace(/^(%20|\s)+/gi, "").replace(/^[0-9a-f]{16,}/i, "").replace(/^email\./i, "").replace(/^mail\./i, "").replace(/^mailto:/i, "").trim();
 }
 var genericPersonBanPrefixes = Array.from(["sales", "info", "contact", "support", "admin", "office", "hello", "hr", "marketing"]);
 function extractDomainFromUrl(rawUrl) {
@@ -587,10 +1001,34 @@ async function verifyMXRecord(domain) {
     return "INVALID";
   }
 }
-async function verifyEmailStatus(email) {
+async function verifyEmailStatus(email, emailType) {
   if (!email || !email.includes("@")) return "INVALID";
   const domain = email.split("@")[1]?.toLowerCase();
   if (!domain || PLACEHOLDER_DOMAINS.has(domain)) return "INVALID";
+  if (emailType === "VERIFIED") {
+    if (domain) {
+      const mxResult = await verifyMXRecord(domain);
+      return mxResult;
+    }
+    return "INVALID";
+  }
+  const millionVerifierKey = process.env.MILLIONVERIFIER_API_KEY;
+  if (millionVerifierKey) {
+    try {
+      const res = await fetch(
+        `https://api.millionverifier.com/api/v3/?api=${encodeURIComponent(millionVerifierKey)}&email=${encodeURIComponent(email)}&timeout=10`,
+        { signal: AbortSignal.timeout(1e4) }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const result = (data.result || "").toLowerCase();
+        if (result === "ok") return "VALID";
+        if (result === "catch_all") return "CATCH_ALL";
+        if (result === "invalid" || result === "disposable") return "INVALID";
+      }
+    } catch {
+    }
+  }
   const apiKey = process.env.EMAIL_VERIFIER_API_KEY;
   if (apiKey) {
     try {
@@ -633,6 +1071,9 @@ function dedupePhones(phoneList) {
     out.push(trimmed);
   }
   return out;
+}
+function decodeHtmlContactEntities(html) {
+  return html.replace(/&#0*64;|&#x0*40;/gi, "@").replace(/&#0*46;|&#x0*2e;/gi, ".");
 }
 function isIgnoredEmail(email) {
   const lower = email.trim().toLowerCase();
@@ -1317,6 +1758,78 @@ function computeMissingRoles(targetRoles, leads) {
     );
   });
 }
+async function scrapeDomainContactFallback(domain) {
+  const emails = [];
+  const phones = [];
+  const seenEmail = /* @__PURE__ */ new Set();
+  const seenPhone = /* @__PURE__ */ new Set();
+  const addEmail = (raw) => {
+    const clean = cleanEmail(raw).toLowerCase().trim();
+    if (!clean || !clean.includes("@") || isIgnoredEmail(clean)) return;
+    const [, emailDom = ""] = clean.split("@");
+    if (!emailDom) return;
+    if (emailDom !== domain && !emailDom.endsWith(`.${domain}`)) return;
+    if (!seenEmail.has(clean)) {
+      seenEmail.add(clean);
+      emails.push(clean);
+    }
+  };
+  const addPhone = (raw) => {
+    const trimmed = raw.trim();
+    const key = normalizePhoneKey(trimmed);
+    if (key.length < 7 || seenPhone.has(key)) return;
+    seenPhone.add(key);
+    phones.push(trimmed);
+  };
+  const headers = { "User-Agent": BROWSER_UA };
+  const urls = [`https://${domain}`, `https://${domain}/contact-us`, `https://${domain}/contact`];
+  for (const url of urls) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 4e3);
+    try {
+      const res = await fetch(url, { headers, signal: controller.signal });
+      clearTimeout(timeoutId);
+      if (!res.ok) continue;
+      const html = await res.text();
+      const decoded = decodeHtmlContactEntities(html);
+      for (const m of decoded.matchAll(/mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/gi)) {
+        addEmail(m[1]);
+      }
+      for (const m of decoded.matchAll(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g)) {
+        addEmail(m[0]);
+      }
+      for (const m of decoded.matchAll(/(?:\+?\d{1,3}[-.\s]?)?(?:\(\d{3}\)[-.\s]\d{3}[-.\s]\d{4}|\d{3}[-.\s]\d{3}[-.\s]\d{4}|\+\d{10,13})/g)) {
+        addPhone(m[0]);
+      }
+      if (emails.length > 0 || phones.length > 0) break;
+    } catch {
+      clearTimeout(timeoutId);
+    }
+  }
+  if (emails.length === 0 && phones.length === 0) {
+    const jinaController = new AbortController();
+    const jinaTimeoutId = setTimeout(() => jinaController.abort(), 4500);
+    try {
+      const jinaRes = await fetch(`https://r.jina.ai/http://${domain}`, {
+        headers,
+        signal: jinaController.signal
+      });
+      clearTimeout(jinaTimeoutId);
+      if (jinaRes.ok) {
+        const jinaText = await jinaRes.text();
+        for (const m of jinaText.matchAll(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g)) {
+          addEmail(m[0]);
+        }
+        for (const m of jinaText.matchAll(/(?:\+?\d{1,3}[-.\s]?)?(?:\(\d{3}\)[-.\s]\d{3}[-.\s]\d{4}|\d{3}[-.\s]\d{3}[-.\s]\d{4}|\+\d{10,13})/g)) {
+          addPhone(m[0]);
+        }
+      }
+    } catch {
+      clearTimeout(jinaTimeoutId);
+    }
+  }
+  return { emails, phones };
+}
 async function sanitizeLeadGenResult(rawItem, target, intel, groundingChunks, wasGrounded, targetRoles = [], batchIndustry = "", secondPassExecuted = false) {
   const rawLeads = Array.isArray(rawItem?.leads) ? rawItem.leads : [];
   const rawIntel = rawItem?.companyIntel ?? {};
@@ -1342,16 +1855,28 @@ async function sanitizeLeadGenResult(rawItem, target, intel, groundingChunks, wa
   const rawRedirected = normalizeDomain(rawIntel.redirectedDomain) || (intel?.redirectedDomain && intel.redirectedDomain !== domain ? intel.redirectedDomain : void 0);
   const brandName = (typeof rawIntel.brandName === "string" && rawIntel.brandName.trim() ? rawIntel.brandName.trim() : void 0) || intel?.brandName;
   const resolvedCompanyName = typeof rawItem?.companyName === "string" && rawItem.companyName.trim() ? rawItem.companyName.trim() : brandName || target.company || target.domain;
-  const siteEmails = sortAndDedupeEmails([
+  let siteEmails = sortAndDedupeEmails([
     ...(intel?.emails ?? []).filter(
       (e) => isEmailRelevantToCompany(e, domain, rawRedirected || "", resolvedCompanyName, brandName || "")
     ),
     ...Array.isArray(rawIntel.emails) ? rawIntel.emails.filter((e) => typeof e === "string").flatMap((e) => e.split(/[;,|\n]/).map((s) => s.trim())).filter((e) => isEmailRelevantToCompany(e, domain, rawRedirected || "", resolvedCompanyName, brandName || "")) : []
   ]).slice(0, 10);
-  const phones = dedupePhones([
+  let phones = dedupePhones([
     ...intel?.phones ?? [],
     ...Array.isArray(rawIntel.phones) ? rawIntel.phones.filter((p) => typeof p === "string" && p.trim().length > 5) : []
   ]).slice(0, 5);
+  try {
+    if (domain && siteEmails.length === 0) {
+      const fallback = await scrapeDomainContactFallback(domain);
+      if (fallback.emails.length > 0) {
+        siteEmails = sortAndDedupeEmails([...siteEmails, ...fallback.emails]).slice(0, 10);
+      }
+      if (phones.length === 0 && fallback.phones.length > 0) {
+        phones = dedupePhones([...phones, ...fallback.phones]).slice(0, 5);
+      }
+    }
+  } catch {
+  }
   const socialLinks = Array.from(
     /* @__PURE__ */ new Set([
       ...intel?.socialLinks ?? [],
@@ -1407,7 +1932,7 @@ async function sanitizeLeadGenResult(rawItem, target, intel, groundingChunks, wa
     const linkedinUrl = rawLi.includes("linkedin.com/in/") ? rawLi : sourceUrl.includes("linkedin.com/in/") ? sourceUrl : void 0;
     const verifiedOnLinkedIn = Boolean(linkedinUrl) || Boolean(l?.verifiedOnLinkedIn);
     const emailInfo = classifyAndSanitizeEmail(l?.email_placeholder, domain, siteEmails, name);
-    const emailStatus = await verifyEmailStatus(emailInfo.email);
+    const emailStatus = await verifyEmailStatus(emailInfo.email, emailInfo.type);
     leads.push({
       name,
       role,
@@ -1509,32 +2034,40 @@ var LEAD_RESULT_SCHEMA = {
   },
   required: ["companyName", "domain", "leads"]
 };
-async function formatUnstructuredToJson(ai, rawText, expected, schema) {
-  const response = await ai.models.generateContent({
-    model: "gemini-3.1-flash-lite",
-    contents: `Extract the factual research data below into strictly valid JSON matching the schema. Do NOT invent any names, emails, or domains not present in the source text.
-
-SOURCE TEXT:
-${rawText}`,
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: schema
-    }
-  });
-  return tryParseJson(response.text, expected);
-}
 async function executeWithFallback(ai, mode, buildPrompt, expected, responseSchema) {
-  let currentAi = ai;
-  const candidates = getExecutionCandidates(mode);
+  const useGrounding = mode === "paid";
+  const prompt = await buildPrompt(useGrounding);
   let lastError = null;
   const tierNotes = [];
+  let fallbackApplied = false;
+  const extractText = (provider, res) => {
+    if (!res) return null;
+    if (typeof res.text === "string") return res.text;
+    if (Array.isArray(res.choices) && res.choices.length > 0) {
+      const c = res.choices[0];
+      if (c?.message?.content) return c.message.content;
+      if (c?.text) return c.text;
+    }
+    console.warn(`[${provider}] Unexpected response shape, cannot extract text.`);
+    return null;
+  };
+  const parseResponse = (provider, res) => {
+    const text = extractText(provider, res);
+    if (!text) return { ok: false, data: expected === "array" ? [] : {} };
+    let parsed = tryParseJson(text, expected);
+    if (!parsed && text) {
+      parsed = expected === "array" ? [] : {};
+    }
+    return { ok: true, data: parsed ?? (expected === "array" ? [] : {}) };
+  };
+  let currentAi = ai;
+  const candidates = getExecutionCandidates(mode);
   let keyRotationAttempts = 0;
   const maxKeyRotations = Math.max(3, keyPool.getKeyCount());
   for (let i = 0; i < candidates.length; i++) {
     const candidate = candidates[i];
     try {
-      const prompt = await buildPrompt(candidate.useSearchGrounding);
-      const config = candidate.useSearchGrounding ? {
+      const config = useGrounding ? {
         tools: [{ googleSearch: {} }],
         ...candidate.model === "gemini-4-hydrogen" ? { thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } } : {}
       } : {
@@ -1548,26 +2081,20 @@ async function executeWithFallback(ai, mode, buildPrompt, expected, responseSche
         config
       });
       const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-      let parsedData = tryParseJson(response.text, expected);
-      if (!parsedData && response.text) {
-        try {
-          parsedData = await formatUnstructuredToJson(currentAi, response.text, expected, responseSchema);
-        } catch {
-          parsedData = expected === "array" ? [] : {};
-        }
-      }
+      const parsed = parseResponse("Gemini", response);
+      if (!parsed.ok) throw { message: "Empty Gemini response", status: 500, isQuotaExhausted: false };
       return {
-        parsedData: parsedData ?? (expected === "array" ? [] : {}),
+        parsedData: parsed.data,
         modelUsed: candidate.model,
-        grounded: candidate.useSearchGrounding,
-        fallbackApplied: i > 0 || keyRotationAttempts > 0,
+        grounded: useGrounding,
+        fallbackApplied,
         groundingChunks,
         tierNotes
       };
     } catch (error) {
       const parsedErr = parseGeminiError(error);
       lastError = parsedErr;
-      tierNotes.push(`${candidate.model}(search=${candidate.useSearchGrounding}):${parsedErr.status}`);
+      tierNotes.push(`Gemini ${candidate.model}:${parsedErr.status}`);
       if (parsedErr.status === 402 && keyPool.getKeyCount() > 1 && keyRotationAttempts < maxKeyRotations) {
         keyRotationAttempts++;
         const nextKey = keyPool.getNextKey();
@@ -1599,11 +2126,93 @@ async function executeWithFallback(ai, mode, buildPrompt, expected, responseSche
       const canFallback = i < candidates.length - 1 && (parsedErr.status === 429 || parsedErr.status === 402 || parsedErr.status === 403 || parsedErr.status === 404 || parsedErr.status === 503 || parsedErr.status === 500);
       if (canFallback) {
         console.warn(
-          `Tier fallback (${candidate.model}, grounding=${candidate.useSearchGrounding}) -> status ${parsedErr.status}: ${parsedErr.message}`
+          `Gemini tier fallback (${candidate.model}) -> status ${parsedErr.status}: ${parsedErr.message}`
         );
         continue;
       }
-      throw parsedErr;
+      break;
+    }
+  }
+  const openaiProviders = [
+    {
+      name: "Groq",
+      runRotation: runWithGroqKeyRotation,
+      callApi: (key) => callOpenAICompatibleApi(key, GROQ_API_BASE, "llama-3.3-70b-versatile", {
+        model: "llama-3.3-70b-versatile",
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.2
+      })
+    },
+    {
+      name: "Cerebras",
+      runRotation: runWithCerebrasKeyRotation,
+      callApi: (key) => callOpenAICompatibleApi(key, CEREBRAS_API_BASE, "llama-3.3-70b", {
+        model: "llama-3.3-70b",
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.2
+      })
+    },
+    {
+      name: "SambaNova",
+      runRotation: runWithSambaNovaKeyRotation,
+      callApi: (key) => callOpenAICompatibleApi(key, SAMBANOVA_API_BASE, "Meta-Llama-3.3-70B-Instruct", {
+        model: "Meta-Llama-3.3-70B-Instruct",
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.2
+      })
+    },
+    {
+      name: "Mistral",
+      runRotation: runWithMistralKeyRotation,
+      callApi: (key) => callOpenAICompatibleApi(key, MISTRAL_API_BASE, "mistral-small-latest", {
+        model: "mistral-small-latest",
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.2
+      })
+    },
+    {
+      name: "OpenRouter",
+      runRotation: runWithOpenRouterKeyRotation,
+      callApi: (key) => callOpenAICompatibleApi(
+        key,
+        OPENROUTER_API_BASE,
+        "meta-llama/llama-3.3-70b-instruct:free",
+        {
+          model: "meta-llama/llama-3.3-70b-instruct:free",
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.2
+        },
+        {
+          "HTTP-Referer": "https://qgstore.shop",
+          "X-Title": "qgstore-app"
+        }
+      )
+    }
+  ];
+  for (const provider of openaiProviders) {
+    if (!provider.runRotation) continue;
+    const result = await provider.runRotation(async (key) => {
+      const res = await provider.callApi(key);
+      return res;
+    });
+    if (result) {
+      const parsed = parseResponse(provider.name, result);
+      if (parsed.ok) {
+        fallbackApplied = true;
+        tierNotes.push(`${provider.name}:200`);
+        return {
+          parsedData: parsed.data,
+          modelUsed: provider.name,
+          grounded: false,
+          fallbackApplied,
+          groundingChunks: [],
+          tierNotes
+        };
+      }
+      lastError = { message: `${provider.name}: empty response`, status: 500, isQuotaExhausted: false };
+      tierNotes.push(`${provider.name}:empty`);
+    } else {
+      tierNotes.push(`${provider.name}:unavailable`);
     }
   }
   throw lastError ?? { message: "Lead extraction failed", status: 500, isQuotaExhausted: false };
@@ -1618,8 +2227,26 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: "1mb" }));
   initDatabase();
+  initSupabase();
   app.get("/api/keys/status", (_req, res) => {
     res.json(keyPool.getStatus());
+  });
+  app.get("/api/supabase-health", async (_req, res) => {
+    const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "").trim();
+    const supabaseKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || "").trim();
+    const configured = Boolean(supabaseUrl && supabaseKey && (supabaseUrl.startsWith("http://") || supabaseUrl.startsWith("https://")));
+    if (!configured || !supabase) {
+      return res.json({ ok: false, configured: false, count_sample: null, error: "Supabase not configured" });
+    }
+    try {
+      const { data, error } = await supabase.from("extracted_leads").select("id").limit(1);
+      if (error) {
+        return res.json({ ok: false, configured: true, count_sample: null, error: error.message });
+      }
+      return res.json({ ok: true, configured: true, count_sample: data ? data.length : 0, error: null });
+    } catch (err) {
+      return res.json({ ok: false, configured: true, count_sample: null, error: err?.message || String(err) });
+    }
   });
   app.get("/api/leads/history", async (_req, res) => {
     if (!dbPool) {

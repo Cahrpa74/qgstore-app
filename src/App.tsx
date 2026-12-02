@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
 import { Search, ShieldCheck, Globe, Mail, Link2, Activity, Upload, Download, Clock, FileSpreadsheet, AlertTriangle, X, Square, Phone, MapPin, ExternalLink, RotateCcw, Briefcase, CheckCircle2, Menu, BarChart3, Users, Settings, Copy, Trash2, Play, Save, LayoutDashboard } from 'lucide-react';
 import { cn } from './lib/utils';
-import { AppMode, ApiTierMode, LeadGenResult, Lead } from './types';
+import { AppMode, ApiTierMode, LeadGenResult, Lead, CompanyIntel } from './types';
 import { leadGenService, TargetInput } from './lib/gemini';
 import { persistenceService, supabase } from './lib/supabase';
 
@@ -610,42 +610,59 @@ const LeadFinder = () => {
       setCurrentIndex(start);
       setChunkStatus(chunkRaw, 'PROCESSING');
 
-      // Upsert each result to extracted_leads table immediately after processing
-      for (const result of currentResults) {
-        const companyName = result.companyName || result.domain || 'Unknown';
-        const domain = result.domain || '';
-
-        if (!domain) {
-          console.warn('[FRONTEND SUPABASE] No domain found for result:', result);
-          continue;
-        }
-
-        const { error } = await supabase
-          .from('extracted_leads')
-          .upsert(
-            {
-              company_name: companyName,
-              domain: domain,
-              ...(result.companyIntel && {
-                industry: result.companyIntel.industry,
-                verificationStage: result.companyIntel.verificationStage,
-                brandName: result.companyIntel.brandName,
-              }),
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: 'domain' }
-          );
-
-        if (error) {
-          console.error('[FRONTEND SUPABASE] Upsert Error for:', domain, error.message);
-        } else {
-          console.log('[FRONTEND SUPABASE] Upsert result for:', { domain, data: result.companyName, error });
-        }
-      }
-
       try {
         const batchResults = await fetchChunkWithRetry(chunkInputs, chunkRaw);
         currentResults.push(...batchResults);
+
+        // Persist each fetched result to extracted_leads table immediately after processing
+        for (const result of batchResults) {
+          const companyName = result.companyName || result.domain || 'Unknown';
+          const domain = result.domain || '';
+          const companyIntel: CompanyIntel = result.companyIntel || ({} as CompanyIntel);
+          const websiteUrl = companyIntel.websiteUrl || (domain ? `https://${domain}` : '');
+          const phones = Array.isArray(companyIntel.phones) ? companyIntel.phones.join(' | ') : '';
+
+          if (!supabase) {
+            console.warn('[FRONTEND SUPABASE] Supabase client not configured. Skipping insert.');
+            continue;
+          }
+
+          const rows = (result.leads || []).map((lead) => ({
+            event_name: companyName,
+            company_name: companyName,
+            domain: domain,
+            website_url: websiteUrl,
+            contact_name: lead.name || '',
+            job_title: lead.role || '',
+            email: lead.email_placeholder || '',
+            phone: phones,
+            booth: '',
+            source: lead.sourceUrl || websiteUrl || '',
+            status: result.statusDetail || 'new',
+          }));
+
+          const insertRows = rows.length > 0 ? rows : [{
+            event_name: companyName,
+            company_name: companyName,
+            domain: domain,
+            website_url: websiteUrl,
+            contact_name: '',
+            job_title: '',
+            email: '',
+            phone: phones,
+            booth: '',
+            source: websiteUrl || '',
+            status: result.statusDetail || 'new',
+          }];
+
+          const { error } = await supabase.from('extracted_leads').insert(insertRows);
+
+          if (error) {
+            console.error(`[FRONTEND SUPABASE] Insert error for ${domain}: message="${error.message}", code="${error.code}", details="${error.details}"`);
+          } else {
+            console.log(`[FRONTEND SUPABASE] Inserted ${insertRows.length} row(s) for ${domain}`);
+          }
+        }
         setResults(prev => {
           if (modeType !== 'reverify_incomplete') {
             return [...prev, ...batchResults];
