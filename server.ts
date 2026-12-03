@@ -2918,8 +2918,8 @@ async function executeWithFallback(
       name: 'Groq',
       runRotation: runWithGroqKeyRotation,
       callApi: (key: string) =>
-        callOpenAICompatibleApi(key, GROQ_API_BASE, 'llama-3.3-70b-versatile', {
-          model: 'llama-3.3-70b-versatile',
+        callOpenAICompatibleApi(key, GROQ_API_BASE, 'openai/gpt-oss-120b', {
+          model: 'openai/gpt-oss-120b',
           messages: [{ role: 'user', content: prompt }],
           temperature: 0.2,
         }),
@@ -3098,7 +3098,7 @@ async function startServer() {
               'Content-Type': 'application/json',
             },
             body: JSON.stringify({
-              model: 'llama-3.3-70b-versatile',
+              model: 'openai/gpt-oss-120b',
               messages: [{ role: 'user', content: 'Reply with OK' }],
               temperature: 0.2,
             }),
