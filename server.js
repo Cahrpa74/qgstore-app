@@ -2138,7 +2138,7 @@ async function executeWithFallback(ai, mode, buildPrompt, expected, responseSche
       name: "Groq",
       runRotation: runWithGroqKeyRotation,
       callApi: (key) => callOpenAICompatibleApi(key, GROQ_API_BASE, "llama-3.3-70b-versatile", {
-        model: "llama-3.1-8b-instant",
+        model: "llama-3.3-70b-versatile",
         messages: [{ role: "user", content: prompt }],
         temperature: 0.2
       })
@@ -2296,13 +2296,14 @@ async function startServer() {
               "Content-Type": "application/json"
             },
             body: JSON.stringify({
-              model: "llama-3.1-8b-instant",
+              model: "llama-3.3-70b-versatile",
               messages: [{ role: "user", content: "Reply with OK" }],
               temperature: 0.2
             })
           });
           if (res2.ok) return { ok: true, status: res2.status };
-          return { ok: false, error: `${res2.status}: ${res2.statusText}`, status: res2.status };
+          const errBody = await res2.text().catch(() => "");
+          return { ok: false, error: `${res2.status}: ${errBody.slice(0, 220) || res2.statusText}`, status: res2.status };
         } catch (err) {
           return { ok: false, error: err.message || "Unknown error", status: 0 };
         }
@@ -2319,7 +2320,8 @@ async function startServer() {
             body: JSON.stringify({ model: "llama-3.3-70b", messages: [{ role: "user", content: "Reply with OK" }], temperature: 0.2 })
           });
           if (res2.ok) return { ok: true, status: res2.status };
-          return { ok: false, error: `${res2.status}: ${res2.statusText}`, status: res2.status };
+          const errBody = await res2.text().catch(() => "");
+          return { ok: false, error: `${res2.status}: ${errBody.slice(0, 220) || res2.statusText}`, status: res2.status };
         } catch (err) {
           return { ok: false, error: err.message || "Unknown error", status: 0 };
         }
@@ -2336,7 +2338,8 @@ async function startServer() {
             body: JSON.stringify({ model: "Meta-Llama-3.3-70B-Instruct", messages: [{ role: "user", content: "Reply with OK" }], temperature: 0.2 })
           });
           if (res2.ok) return { ok: true, status: res2.status };
-          return { ok: false, error: `${res2.status}: ${res2.statusText}`, status: res2.status };
+          const errBody = await res2.text().catch(() => "");
+          return { ok: false, error: `${res2.status}: ${errBody.slice(0, 220) || res2.statusText}`, status: res2.status };
         } catch (err) {
           return { ok: false, error: err.message || "Unknown error", status: 0 };
         }
@@ -2353,7 +2356,8 @@ async function startServer() {
             body: JSON.stringify({ model: "mistral-small-latest", messages: [{ role: "user", content: "Reply with OK" }], temperature: 0.2 })
           });
           if (res2.ok) return { ok: true, status: res2.status };
-          return { ok: false, error: `${res2.status}: ${res2.statusText}`, status: res2.status };
+          const errBody = await res2.text().catch(() => "");
+          return { ok: false, error: `${res2.status}: ${errBody.slice(0, 220) || res2.statusText}`, status: res2.status };
         } catch (err) {
           return { ok: false, error: err.message || "Unknown error", status: 0 };
         }
@@ -2375,7 +2379,8 @@ async function startServer() {
             body: JSON.stringify({ model: "openrouter/free", messages: [{ role: "user", content: "Reply with OK" }], temperature: 0.2 })
           });
           if (res2.ok) return { ok: true, status: res2.status };
-          return { ok: false, error: `${res2.status}: ${res2.statusText}`, status: res2.status };
+          const errBody = await res2.text().catch(() => "");
+          return { ok: false, error: `${res2.status}: ${errBody.slice(0, 220) || res2.statusText}`, status: res2.status };
         } catch (err) {
           return { ok: false, error: err.message || "Unknown error", status: 0 };
         }

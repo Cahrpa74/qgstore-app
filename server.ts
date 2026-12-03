@@ -2919,7 +2919,7 @@ async function executeWithFallback(
       runRotation: runWithGroqKeyRotation,
       callApi: (key: string) =>
         callOpenAICompatibleApi(key, GROQ_API_BASE, 'llama-3.3-70b-versatile', {
-          model: 'llama-3.1-8b-instant',
+          model: 'llama-3.3-70b-versatile',
           messages: [{ role: 'user', content: prompt }],
           temperature: 0.2,
         }),
@@ -3098,13 +3098,13 @@ async function startServer() {
               'Content-Type': 'application/json',
             },
             body: JSON.stringify({
-              model: 'llama-3.1-8b-instant',
+              model: 'llama-3.3-70b-versatile',
               messages: [{ role: 'user', content: 'Reply with OK' }],
               temperature: 0.2,
             }),
           });
           if (res.ok) return { ok: true, status: res.status };
-          return { ok: false, error: `${res.status}: ${res.statusText}`, status: res.status };
+          const errBody = await res.text().catch(() => ""); return { ok: false, error: `${res.status}: ${errBody.slice(0, 220) || res.statusText}`, status: res.status };
         } catch (err: any) { return { ok: false, error: err.message || 'Unknown error', status: 0 }; }
       }},
       { name: 'cerebras', func: () => cerebrasKeyPool.getKeyCount() > 0, test: async () => {
@@ -3119,7 +3119,7 @@ async function startServer() {
             body: JSON.stringify({ model: 'llama-3.3-70b', messages: [{ role: 'user', content: 'Reply with OK' }], temperature: 0.2 }),
           });
           if (res.ok) return { ok: true, status: res.status };
-          return { ok: false, error: `${res.status}: ${res.statusText}`, status: res.status };
+          const errBody = await res.text().catch(() => ""); return { ok: false, error: `${res.status}: ${errBody.slice(0, 220) || res.statusText}`, status: res.status };
         } catch (err: any) { return { ok: false, error: err.message || 'Unknown error', status: 0 }; }
       }},
       { name: 'sambanova', func: () => sambanovaKeyPool.getKeyCount() > 0, test: async () => {
@@ -3134,7 +3134,7 @@ async function startServer() {
             body: JSON.stringify({ model: 'Meta-Llama-3.3-70B-Instruct', messages: [{ role: 'user', content: 'Reply with OK' }], temperature: 0.2 }),
           });
           if (res.ok) return { ok: true, status: res.status };
-          return { ok: false, error: `${res.status}: ${res.statusText}`, status: res.status };
+          const errBody = await res.text().catch(() => ""); return { ok: false, error: `${res.status}: ${errBody.slice(0, 220) || res.statusText}`, status: res.status };
         } catch (err: any) { return { ok: false, error: err.message || 'Unknown error', status: 0 }; }
       }},
       { name: 'mistral', func: () => mistralKeyPool.getKeyCount() > 0, test: async () => {
@@ -3149,7 +3149,7 @@ async function startServer() {
             body: JSON.stringify({ model: 'mistral-small-latest', messages: [{ role: 'user', content: 'Reply with OK' }], temperature: 0.2 }),
           });
           if (res.ok) return { ok: true, status: res.status };
-          return { ok: false, error: `${res.status}: ${res.statusText}`, status: res.status };
+          const errBody = await res.text().catch(() => ""); return { ok: false, error: `${res.status}: ${errBody.slice(0, 220) || res.statusText}`, status: res.status };
         } catch (err: any) { return { ok: false, error: err.message || 'Unknown error', status: 0 }; }
       }},
       { name: 'openrouter', func: () => openrouterKeyPool.getKeyCount() > 0, test: async () => {
@@ -3169,7 +3169,7 @@ async function startServer() {
             body: JSON.stringify({ model: 'openrouter/free', messages: [{ role: 'user', content: 'Reply with OK' }], temperature: 0.2 }),
           });
           if (res.ok) return { ok: true, status: res.status };
-          return { ok: false, error: `${res.status}: ${res.statusText}`, status: res.status };
+          const errBody = await res.text().catch(() => ""); return { ok: false, error: `${res.status}: ${errBody.slice(0, 220) || res.statusText}`, status: res.status };
         } catch (err: any) { return { ok: false, error: err.message || 'Unknown error', status: 0 }; }
       }},
     ];
