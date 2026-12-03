@@ -2976,7 +2976,16 @@ async function executeWithFallback(
   ];
 
   for (const provider of openaiProviders) {
-    if (!provider.runRotation) continue;
+    if (!provider.runRotation) {
+      // No keys configured for this provider
+      lastError = {
+        message: `${provider.name}: no API keys configured`,
+        status: 503,
+        isQuotaExhausted: false,
+      };
+      tierNotes.push(`${provider.name}:no-keys`);
+      continue;
+    }
     const result = await provider.runRotation(async (key: string) => {
       const res = await provider.callApi(key);
       return res;
@@ -2996,9 +3005,20 @@ async function executeWithFallback(
           tierNotes,
         };
       }
-      lastError = { message: `${provider.name}: empty response`, status: 500, isQuotaExhausted: false };
-      tierNotes.push(`${provider.name}:empty`);
+      // Provider responded but with invalid JSON or unexpected format
+      lastError = {
+        message: `${provider.name}: invalid response`,
+        status: 500,
+        isQuotaExhausted: false,
+      };
+      tierNotes.push(`${provider.name}:invalid-response`);
     } else {
+      // provider.runRotation returned null (no keys or all keys failed)
+      lastError = {
+        message: `${provider.name}: unavailable (no keys or all keys failed)`,
+        status: 503,
+        isQuotaExhausted: false,
+      };
       tierNotes.push(`${provider.name}:unavailable`);
     }
   }
@@ -3022,6 +3042,154 @@ async function startServer() {
 
   app.get('/api/keys/status', (_req, res) => {
     res.json(keyPool.getStatus());
+  });
+
+  app.get('/api/providers-health', async (_req, res) => {
+    const health: Record<string, { configured: boolean; ok: boolean; status?: number; error?: string }> = {};
+
+    // Check Gemini key pool
+    const geminiConfigured = keyPool.getKeyCount() > 0;
+    health.gemini = { configured: geminiConfigured, ok: false };
+    if (geminiConfigured) {
+      try {
+        const testKeyInfo = keyPool.getNextKey();
+        if (testKeyInfo) {
+          const testAi = createGeminiClient(testKeyInfo.key);
+          if (testAi) {
+            const testPrompt = 'Reply with OK';
+            const startTime = Date.now();
+            const res = await Promise.race([
+              testAi.models.generateContent({
+                model: 'gemini-3.1-flash-lite',
+                contents: testPrompt,
+                config: {
+                  responseMimeType: 'application/json',
+                  responseSchema: { type: Type.OBJECT, properties: { ok: { type: Type.STRING } } },
+                },
+              }),
+              new Promise((_resolve, reject) =>
+                setTimeout(() => reject(new Error('timeout')), 10000),
+              ),
+            ]);
+            const elapsed = Date.now() - startTime;
+            // If we get here without timeout, consider it OK
+            health.gemini = { configured: true, ok: true, status: 200 };
+            // Reset key pool index
+            keyPool.markSuccess(testKeyInfo.key);
+          }
+        }
+      } catch (err: any) {
+        health.gemini = { configured: true, ok: false, error: err.message || 'Unknown error' };
+      }
+    }
+
+    // Check OpenAI-compatible providers in parallel
+    const providersToCheck = [
+      { name: 'groq', func: () => groqKeyPool.getKeyCount() > 0, test: async () => {
+        if (groqKeyPool.getKeyCount() === 0) return { ok: false, error: 'no keys' };
+        const keys = loadApiKeys(['GROQ_API_KEYS', 'GROQ_API_KEY', 'GROQ_API_KEY_2', 'GROQ_API_KEY_3']);
+        if (keys.length === 0) return { ok: false, error: 'no keys' };
+        try {
+          const key = keys[0];
+          const res = await fetch(GROQ_API_BASE, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${key}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              model: 'llama-3.3-70b-versatile',
+              messages: [{ role: 'user', content: 'Reply with OK' }],
+              temperature: 0.2,
+            }),
+          });
+          if (res.ok) return { ok: true, status: res.status };
+          return { ok: false, error: `${res.status}: ${res.statusText}`, status: res.status };
+        } catch (err: any) { return { ok: false, error: err.message || 'Unknown error', status: 0 }; }
+      }},
+      { name: 'cerebras', func: () => cerebrasKeyPool.getKeyCount() > 0, test: async () => {
+        if (cerebrasKeyPool.getKeyCount() === 0) return { ok: false, error: 'no keys' };
+        const keys = loadApiKeys(['CEREBRAS_API_KEYS', 'CEREBRAS_API_KEY']);
+        if (keys.length === 0) return { ok: false, error: 'no keys' };
+        try {
+          const key = keys[0];
+          const res = await fetch(CEREBRAS_API_BASE, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: 'llama-3.3-70b', messages: [{ role: 'user', content: 'Reply with OK' }], temperature: 0.2 }),
+          });
+          if (res.ok) return { ok: true, status: res.status };
+          return { ok: false, error: `${res.status}: ${res.statusText}`, status: res.status };
+        } catch (err: any) { return { ok: false, error: err.message || 'Unknown error', status: 0 }; }
+      }},
+      { name: 'sambanova', func: () => sambanovaKeyPool.getKeyCount() > 0, test: async () => {
+        if (sambanovaKeyPool.getKeyCount() === 0) return { ok: false, error: 'no keys' };
+        const keys = loadApiKeys(['SAMBANOVA_API_KEYS', 'SAMBANOVA_API_KEY']);
+        if (keys.length === 0) return { ok: false, error: 'no keys' };
+        try {
+          const key = keys[0];
+          const res = await fetch(SAMBANOVA_API_BASE, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: 'Meta-Llama-3.3-70B-Instruct', messages: [{ role: 'user', content: 'Reply with OK' }], temperature: 0.2 }),
+          });
+          if (res.ok) return { ok: true, status: res.status };
+          return { ok: false, error: `${res.status}: ${res.statusText}`, status: res.status };
+        } catch (err: any) { return { ok: false, error: err.message || 'Unknown error', status: 0 }; }
+      }},
+      { name: 'mistral', func: () => mistralKeyPool.getKeyCount() > 0, test: async () => {
+        if (mistralKeyPool.getKeyCount() === 0) return { ok: false, error: 'no keys' };
+        const keys = loadApiKeys(['MISTRAL_API_KEYS', 'MISTRAL_API_KEY']);
+        if (keys.length === 0) return { ok: false, error: 'no keys' };
+        try {
+          const key = keys[0];
+          const res = await fetch(MISTRAL_API_BASE, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: 'mistral-small-latest', messages: [{ role: 'user', content: 'Reply with OK' }], temperature: 0.2 }),
+          });
+          if (res.ok) return { ok: true, status: res.status };
+          return { ok: false, error: `${res.status}: ${res.statusText}`, status: res.status };
+        } catch (err: any) { return { ok: false, error: err.message || 'Unknown error', status: 0 }; }
+      }},
+      { name: 'openrouter', func: () => openrouterKeyPool.getKeyCount() > 0, test: async () => {
+        if (openrouterKeyPool.getKeyCount() === 0) return { ok: false, error: 'no keys' };
+        const keys = loadApiKeys(['OPENROUTER_API_KEYS', 'OPENROUTER_API_KEY']);
+        if (keys.length === 0) return { ok: false, error: 'no keys' };
+        try {
+          const key = keys[0];
+          const res = await fetch(OPENROUTER_API_BASE, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${key}`,
+              'Content-Type': 'application/json',
+              'HTTP-Referer': 'https://qgstore.shop',
+              'X-Title': 'qgstore-app',
+            },
+            body: JSON.stringify({ model: 'meta-llama/llama-3.3-70b-instruct:free', messages: [{ role: 'user', content: 'Reply with OK' }], temperature: 0.2 }),
+          });
+          if (res.ok) return { ok: true, status: res.status };
+          return { ok: false, error: `${res.status}: ${res.statusText}`, status: res.status };
+        } catch (err: any) { return { ok: false, error: err.message || 'Unknown error', status: 0 }; }
+      }},
+    ];
+
+    // Run all provider health checks in parallel with 10s timeout each
+    const healthCheckPromises = providersToCheck.map(async (p) => {
+      health[p.name] = { configured: p.func(), ok: false };
+      if (p.func()) {
+        try {
+          const result = await Promise.race([p.test(), new Promise((_resolve, reject) => setTimeout(() => reject(new Error('timeout')), 10000))]) as { ok: boolean; status?: number; error?: string };
+          health[p.name] = { configured: true, ok: result.ok, status: result.status, error: result.error };
+        } catch (err: any) {
+          health[p.name] = { configured: true, ok: false, error: err.message || 'Unknown error' };
+        }
+      }
+    });
+
+    await Promise.all(healthCheckPromises);
+
+    res.json(health);
   });
 
   app.get('/api/supabase-health', async (_req, res) => {
@@ -3209,6 +3377,9 @@ STRICT ACCURACY RULES:
 - Return ONLY a valid JSON object matching: { "companyName": string, "domain": string, "leads": [{ "name": string, "role": string, "email_placeholder": string, "sourceUrl": string, "linkedinUrl": string, "verifiedOnLinkedIn": boolean }], "companyIntel": { "brandName": string, "redirectedDomain": string, "industry": string, "linkedinCompanyUrl": string, "emails": string[], "phones": string[], "location": string, "socialLinks": string[] }, "statusDetail": string }.
 - NEVER invent fake people or placeholder labels. If no real person's name is verified, return "leads": [].
 - NEVER output fake emails like "ceo@company.com". Only output a verified public email OR a realistic pattern using the REAL verified domain.
+- ALWAYS return the person's exact, real current job title as stated on their LinkedIn profile or company website (e.g., "Co-Founder & CEO", "VP of Operations").
+- NEVER rename, relabel, or force a person's job title to match one of the requested targetRoles.
+- If the requested target roles are not found and you fall back to executives/leadership, keep their true title verbatim.
       `.trim();
     };
 
@@ -3450,6 +3621,9 @@ THINKING & VERIFICATION PROTOCOL FOR EACH COMPANY:
     ? 'LinkedIn & Web Verification: For any roles not directly listed on the site, use Google Search with "<Brand Name>" + "<Industry>" + role titles and site:linkedin.com/in or site:linkedin.com/company to verify decision-makers belonging strictly to THIS company and industry. Include linkedinUrl and verifiedOnLinkedIn: true when verified.'
     : 'Site-Verified Mode: Use ONLY the verified live discovery intel above. If Verified Domain is "None verified", return domain: "" — DO NOT guess unverified domains.'
 }
+- ALWAYS return the person's exact, real current job title as stated on their LinkedIn profile or company website (e.g., "Co-Founder & CEO", "VP of Operations").
+- NEVER rename, relabel, or force a person's job title to match one of the requested targetRoles.
+- If the requested target roles are not found and you fall back to executives/leadership, keep their true title verbatim.
 4. NEVER invent placeholder names (no "Unknown", no "CEO (unverified)", no role-only names). If no real person's name is verified, return "leads": [].
 5. NEVER use fake domains ("company.com", "example.com") or fake emails ("ceo@company.com"). Only output a verified public email or a realistic pattern using the REAL domain.
 6. Output ONLY a valid JSON array of exactly ${targets.length} objects in the exact order listed, matching:
