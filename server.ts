@@ -2919,7 +2919,7 @@ async function executeWithFallback(
       runRotation: runWithGroqKeyRotation,
       callApi: (key: string) =>
         callOpenAICompatibleApi(key, GROQ_API_BASE, 'llama-3.3-70b-versatile', {
-          model: 'llama-3.3-70b-versatile',
+          model: 'llama-3.1-8b-instant',
           messages: [{ role: 'user', content: prompt }],
           temperature: 0.2,
         }),
@@ -2961,9 +2961,9 @@ async function executeWithFallback(
         callOpenAICompatibleApi(
           key,
           OPENROUTER_API_BASE,
-          'meta-llama/llama-3.3-70b-instruct:free',
+          'openrouter/free',
           {
-            model: 'meta-llama/llama-3.3-70b-instruct:free',
+            model: 'openrouter/free',
             messages: [{ role: 'user', content: prompt }],
             temperature: 0.2,
           },
@@ -3098,7 +3098,7 @@ async function startServer() {
               'Content-Type': 'application/json',
             },
             body: JSON.stringify({
-              model: 'llama-3.3-70b-versatile',
+              model: 'llama-3.1-8b-instant',
               messages: [{ role: 'user', content: 'Reply with OK' }],
               temperature: 0.2,
             }),
@@ -3166,7 +3166,7 @@ async function startServer() {
               'HTTP-Referer': 'https://qgstore.shop',
               'X-Title': 'qgstore-app',
             },
-            body: JSON.stringify({ model: 'meta-llama/llama-3.3-70b-instruct:free', messages: [{ role: 'user', content: 'Reply with OK' }], temperature: 0.2 }),
+            body: JSON.stringify({ model: 'openrouter/free', messages: [{ role: 'user', content: 'Reply with OK' }], temperature: 0.2 }),
           });
           if (res.ok) return { ok: true, status: res.status };
           return { ok: false, error: `${res.status}: ${res.statusText}`, status: res.status };
