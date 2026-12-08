@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Activity, Check, Coffee, LockKeyhole, LogOut, Monitor, Radio, RefreshCw, Send, Sofa, Sprout, Wifi, WifiOff } from 'lucide-react';
 import './DigitalOffice.css';
@@ -15,6 +15,7 @@ interface AgentState {
 
 const SCENE_WIDTH = 1120;
 const SCENE_HEIGHT = 560;
+const DigitalOffice3D = lazy(() => import('./DigitalOffice3D'));
 const DESK_XS = [165, 428, 692, 955];
 const LOUNGE_XS = [230, 435, 660, 900];
 const AGENT_NAMES: AgentName[] = ['App Builder', 'Scraper & API', 'Security & Deploy', 'UI & 3D Designer'];
@@ -374,6 +375,8 @@ export default function DigitalOffice() {
   const [syncMessage, setSyncMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [floorMode, setFloorMode] = useState<'2d' | '3d'>('2d');
+  const [floorFallbackMessage, setFloorFallbackMessage] = useState('');
 
   useEffect(() => {
     agentRef.current = agents;
@@ -460,7 +463,7 @@ export default function DigitalOffice() {
   }, [authChecked, isAuthenticated, refreshStatuses]);
 
   useEffect(() => {
-    if (!authChecked || !isAuthenticated) return undefined;
+    if (!authChecked || !isAuthenticated || floorMode !== '2d') return undefined;
     const canvas = canvasRef.current;
     const container = canvas?.parentElement;
     const context = canvas?.getContext('2d');
@@ -510,7 +513,7 @@ export default function DigitalOffice() {
       observer.disconnect();
       window.cancelAnimationFrame(frame);
     };
-  }, [authChecked, isAuthenticated]);
+  }, [authChecked, floorMode, isAuthenticated]);
 
   const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -710,14 +713,47 @@ export default function DigitalOffice() {
       <div className="office-room-frame">
         <div className="office-room-topline">
           <span><Monitor size={13} /> OPERATIONS FLOOR</span>
-          <span><Radio size={12} /> FEED {apiConnected ? 'SYNC' : 'OFFLINE'}</span>
+          <div className="office-floor-tools">
+            <div className="office-floor-toggle" role="group" aria-label="Operations floor view">
+              <button
+                type="button"
+                aria-pressed={floorMode === '2d'}
+                onClick={() => setFloorMode('2d')}
+              >
+                2D
+              </button>
+              <button
+                type="button"
+                aria-pressed={floorMode === '3d'}
+                onClick={() => {
+                  setFloorFallbackMessage('');
+                  setFloorMode('3d');
+                }}
+              >
+                3D
+              </button>
+            </div>
+            <span><Radio size={12} /> FEED {apiConnected ? 'SYNC' : 'OFFLINE'}</span>
+          </div>
         </div>
         <div className="office-canvas-scroll">
-          <canvas
-            ref={canvasRef}
-            className="office-canvas"
-            aria-label="Animated pixel-art office showing four agents at their desks or in the lounge"
-          />
+          {floorMode === '2d' ? (
+            <canvas
+              ref={canvasRef}
+              className="office-canvas"
+              aria-label="Animated pixel-art office showing four agents at their desks or in the lounge"
+            />
+          ) : (
+            <Suspense fallback={<div className="office-3d-loading" role="status">LOADING 3D FLOOR…</div>}>
+              <DigitalOffice3D
+                agents={agents}
+                onFallback={() => {
+                  setFloorFallbackMessage('3D graphics are unavailable in this browser. Showing the 2D floor instead.');
+                  setFloorMode('2d');
+                }}
+              />
+            </Suspense>
+          )}
         </div>
         <div className="office-room-bottomline">
           <span><Sofa size={13} /> LOUNGE</span>
@@ -727,6 +763,7 @@ export default function DigitalOffice() {
             <RefreshCw size={11} /> {updatedTime ? `SYNCED ${new Date(updatedTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'AWAITING SIGNAL'}
           </span>
         </div>
+        {floorFallbackMessage && <div className="office-floor-fallback" role="status">{floorFallbackMessage}</div>}
       </div>
 
       <div className="office-control-panel">

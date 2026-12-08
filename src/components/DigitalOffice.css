@@ -235,6 +235,46 @@
   background: rgba(12, 22, 28, 0.88);
 }
 
+.office-floor-tools,
+.office-floor-toggle {
+  display: inline-flex;
+  align-items: center;
+}
+
+.office-floor-tools {
+  gap: 14px;
+}
+
+.office-floor-toggle {
+  padding: 2px;
+  border: 1px solid rgba(123, 164, 157, 0.2);
+  border-radius: 6px;
+  background: #0c171c;
+}
+
+.office-floor-toggle button {
+  min-width: 32px;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #788e8f;
+  cursor: pointer;
+  font: 600 8px "JetBrains Mono", Consolas, monospace;
+  letter-spacing: 0.08em;
+}
+
+.office-floor-toggle button[aria-pressed="true"] {
+  background: rgba(105, 228, 192, 0.14);
+  color: #81e7c5;
+  box-shadow: inset 0 0 0 1px rgba(105, 228, 192, 0.2);
+}
+
+.office-floor-toggle button:focus-visible {
+  outline: 1px solid #81e7c5;
+  outline-offset: 2px;
+}
+
 .office-room-topline span,
 .office-room-bottomline span {
   display: inline-flex;
@@ -259,6 +299,41 @@
   image-rendering: pixelated;
 }
 
+.office-3d-stage {
+  width: 100%;
+  min-height: 280px;
+  aspect-ratio: 2 / 1;
+  background:
+    radial-gradient(ellipse at 50% 70%, rgba(52, 111, 98, 0.13), transparent 62%),
+    #0b1218;
+}
+
+.office-3d-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+  outline: none;
+}
+
+.office-3d-canvas:active {
+  cursor: grabbing;
+}
+
+.office-3d-canvas:focus-visible {
+  box-shadow: inset 0 0 0 2px rgba(105, 228, 192, 0.55);
+}
+
+.office-3d-loading {
+  display: grid;
+  min-height: 280px;
+  place-items: center;
+  color: #79d8bb;
+  font: 9px "JetBrains Mono", Consolas, monospace;
+  letter-spacing: 0.14em;
+}
+
 .office-room-bottomline {
   justify-content: flex-start;
   min-height: 34px;
@@ -273,6 +348,13 @@
 .office-room-bottomline .office-updated {
   margin-left: auto;
   color: #72878c;
+}
+
+.office-floor-fallback {
+  padding: 7px 14px;
+  border-top: 1px solid rgba(226, 173, 104, 0.18);
+  color: #e2ad68;
+  font-size: 9px;
 }
 
 .office-control-panel {
