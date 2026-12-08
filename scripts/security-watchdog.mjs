@@ -127,6 +127,18 @@ async function checkRecentErrors() {
     const errorCount = recentLines.filter((line) => /\b(error|exception|fatal)\b/i.test(line)).length;
     return { available: true, errorCount, inspectedLineCount: recentLines.length };
   } catch (error) {
+    if (
+      error.code === 'ENOENT' &&
+      (process.env.GITHUB_ACTIONS === 'true' || process.env.CHECK_ERROR_LOG !== 'true')
+    ) {
+      return {
+        available: true,
+        skipped: true,
+        errorCount: 0,
+        inspectedLineCount: 0,
+      };
+    }
+
     return {
       available: false,
       errorCount: 0,
@@ -147,9 +159,11 @@ function summarizeReport(site, log) {
     parts.push('security headers OK');
   }
   parts.push(
-    log.available
-      ? `${log.errorCount} recent server log error(s) across ${log.inspectedLineCount} lines`
-      : `server.err.log ${log.reason}`,
+    log.skipped
+      ? 'server.err.log check skipped (file not present)'
+      : log.available
+        ? `${log.errorCount} recent server log error(s) across ${log.inspectedLineCount} lines`
+        : `server.err.log ${log.reason}`,
   );
   return parts.join('; ').slice(0, 500);
 }

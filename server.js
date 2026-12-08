@@ -2427,6 +2427,12 @@ function normalizeMode(rawMode) {
 }
 async function startServer() {
   const app = express();
+  app.use((_req, res, next) => {
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    next();
+  });
   app.use(express.json({ limit: "1mb" }));
   initDatabase();
   initSupabase();
