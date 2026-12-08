@@ -245,6 +245,26 @@
   gap: 14px;
 }
 
+.office-floor-reset {
+  display: inline-flex;
+  min-height: 24px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px;
+  border: 1px solid rgba(123, 164, 157, 0.18);
+  border-radius: 5px;
+  background: rgba(220, 244, 231, 0.035);
+  color: #a0b7ad;
+  cursor: pointer;
+  font: 8px "JetBrains Mono", Consolas, monospace;
+  text-transform: uppercase;
+}
+
+.office-floor-reset:hover {
+  border-color: rgba(105, 228, 192, 0.35);
+  color: #81e7c5;
+}
+
 .office-floor-toggle {
   padding: 2px;
   border: 1px solid rgba(123, 164, 157, 0.2);
@@ -359,19 +379,55 @@
 
 .office-control-panel {
   display: flex;
-  align-items: flex-end;
-  gap: 13px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
   padding: 15px;
   border: 1px solid var(--office-border);
   border-radius: 13px;
   background: linear-gradient(112deg, rgba(23, 36, 40, 0.92), rgba(12, 20, 25, 0.94));
 }
 
+.office-command-header,
+.office-command-entry,
+.office-command-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.office-command-header,
+.office-command-footer {
+  justify-content: space-between;
+}
+
+.office-command-header .office-control-copy {
+  margin: 0;
+}
+
+.office-selected-agent {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.office-selected-agent > span:first-child {
+  color: #71878a;
+  font-size: 8px;
+  letter-spacing: 0.1em;
+}
+
+.office-selected-agent > strong {
+  color: #d7e5dc;
+  font-size: 9px;
+  font-weight: 500;
+}
+
 .office-control-copy {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 auto 2px 0;
+  margin: 0;
   min-width: 180px;
 }
 
@@ -434,6 +490,14 @@
   padding: 0 9px;
 }
 
+.office-command-entry {
+  align-items: flex-end;
+}
+
+.office-command-entry .office-select-wrap {
+  flex: 0 0 auto;
+}
+
 .office-task-wrap {
   flex: 1 1 180px;
   min-width: 150px;
@@ -448,6 +512,39 @@
   color: #5f7276;
 }
 
+.office-send-order {
+  display: inline-flex;
+  min-height: 35px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 12px;
+  border: 1px solid rgba(104, 224, 189, 0.3);
+  border-radius: 7px;
+  background: rgba(104, 224, 189, 0.12);
+  color: #83e1c0;
+  cursor: pointer;
+  font: 600 9px "JetBrains Mono", Consolas, monospace;
+  letter-spacing: 0.04em;
+}
+
+.office-send-order:hover:not(:disabled) {
+  border-color: rgba(104, 224, 189, 0.62);
+  background: rgba(104, 224, 189, 0.2);
+}
+
+.office-send-order:disabled {
+  cursor: wait;
+  opacity: 0.5;
+}
+
+.office-send-order:focus-visible,
+.office-command-tools .office-action:focus-visible {
+  outline: 1px solid #81e7c5;
+  outline-offset: 2px;
+}
+
 .office-select-wrap select:focus,
 .office-task-wrap input:focus {
   border-color: rgba(104, 224, 189, 0.55);
@@ -457,6 +554,22 @@
 .office-control-actions {
   display: flex;
   gap: 6px;
+}
+
+.office-command-tools {
+  display: flex;
+  gap: 7px;
+}
+
+.office-action--utility[aria-pressed="true"] {
+  border-color: rgba(105, 228, 192, 0.35);
+  color: #81e7c5;
+}
+
+.office-command-notice {
+  color: #80d8b8;
+  font-family: "Inter", sans-serif;
+  font-size: 9px;
 }
 
 .office-action {
@@ -511,8 +624,6 @@
 }
 
 .office-action--done {
-  width: 35px;
-  padding: 0;
   color: #a9df8b;
 }
 
@@ -552,12 +663,19 @@
   }
 
   .office-control-panel {
-    flex-wrap: wrap;
-    align-items: flex-end;
+    align-items: stretch;
   }
 
-  .office-control-copy {
-    flex: 1 0 100%;
+  .office-command-header {
+    flex-wrap: wrap;
+  }
+
+  .office-command-entry {
+    flex-wrap: wrap;
+  }
+
+  .office-command-header .office-control-copy {
+    flex: 1 1 230px;
   }
 }
 
@@ -611,15 +729,62 @@
     gap: 10px;
   }
 
+  .office-command-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .office-selected-agent {
+    flex-wrap: wrap;
+  }
+
+  .office-command-entry {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
   .office-select-wrap,
   .office-task-wrap {
-    flex: 1 1 100%;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .office-select-wrap select {
+    min-width: 0;
+  }
+
+  .office-send-order {
+    width: 100%;
+  }
+
+  .office-command-footer {
+    align-items: stretch;
+    flex-direction: column;
   }
 
   .office-control-actions {
     display: grid;
     width: 100%;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .office-command-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.55fr);
+  }
+
+  .office-command-tools .office-action {
+    padding: 0 7px;
+    font-size: 8px;
+  }
+
+  .office-floor-tools {
+    gap: 6px;
+  }
+
+  .office-floor-reset {
+    padding: 0 5px;
+    font-size: 7px;
   }
 }
 

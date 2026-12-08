@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Activity, Check, Coffee, LockKeyhole, LogOut, Monitor, Radio, RefreshCw, Send, Sofa, Sprout, Wifi, WifiOff } from 'lucide-react';
+import { Activity, Check, Coffee, Copy, LockKeyhole, LogOut, Monitor, Radio, RefreshCw, RotateCcw, Send, Sofa, Sprout, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react';
 import './DigitalOffice.css';
 
 type AgentName = 'App Builder' | 'Scraper & API' | 'Security & Deploy' | 'UI & 3D Designer';
@@ -38,6 +38,20 @@ const STATUS_COLORS: Record<AgentStatus, string> = {
   working: '#5ee4c3',
   error: '#ff6b68',
   done: '#a8e68a',
+};
+
+const AGENT_ROLES: Record<AgentName, string> = {
+  'App Builder': 'application engineer',
+  'Scraper & API': 'trade-show directory researcher',
+  'Security & Deploy': 'security and deployment specialist',
+  'UI & 3D Designer': 'interface and 3D designer',
+};
+
+const VOICE_PROFILES: Record<AgentName, { pitch: number; rate: number }> = {
+  'App Builder': { pitch: 1.08, rate: 1.02 },
+  'Scraper & API': { pitch: 0.94, rate: 1.12 },
+  'Security & Deploy': { pitch: 0.78, rate: 0.92 },
+  'UI & 3D Designer': { pitch: 1.24, rate: 1.06 },
 };
 
 function isAgentName(value: unknown): value is AgentName {
@@ -377,6 +391,9 @@ export default function DigitalOffice() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [floorMode, setFloorMode] = useState<'2d' | '3d'>('2d');
   const [floorFallbackMessage, setFloorFallbackMessage] = useState('');
+  const [resetViewToken, setResetViewToken] = useState(0);
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [commandNotice, setCommandNotice] = useState('');
 
   useEffect(() => {
     agentRef.current = agents;
@@ -560,17 +577,18 @@ export default function DigitalOffice() {
     }
   };
 
-  const simulateStatus = async (status: AgentStatus) => {
+  const simulateStatus = async (status: AgentStatus, onSaved?: () => void): Promise<boolean> => {
+    const agentName = selectedAgent;
     const currentTask = task.trim().slice(0, 500);
     const updated: AgentState = {
-      agent_name: selectedAgent,
+      agent_name: agentName,
       status,
       current_task: currentTask,
       updated_at: new Date().toISOString(),
     };
-    localOverrides.current[selectedAgent] = updated;
+    localOverrides.current[agentName] = updated;
     setAgents((current) => current.map((agent) => (
-      agent.agent_name === selectedAgent ? updated : agent
+      agent.agent_name === agentName ? updated : agent
     )));
     setSubmitting(true);
 
@@ -581,7 +599,7 @@ export default function DigitalOffice() {
         credentials: 'same-origin',
         cache: 'no-store',
         body: JSON.stringify({
-          agent_name: selectedAgent,
+          agent_name: agentName,
           status,
           current_task: currentTask,
         }),
@@ -589,10 +607,10 @@ export default function DigitalOffice() {
       const payload = await response.json().catch(() => ({}));
       if (response.status === 401) {
         expireOfficeSession('Your office session has expired. Please sign in again.');
-        return;
+        return false;
       }
       if (!response.ok) throw new Error(payload.error || `Status update failed (${response.status})`);
-      delete localOverrides.current[selectedAgent];
+      delete localOverrides.current[agentName];
       if (payload.agent) {
         const [saved] = normalizeAgentRows([payload.agent]);
         if (saved) {
@@ -603,19 +621,99 @@ export default function DigitalOffice() {
       }
       setApiConnected(true);
       setSyncMessage('');
+      onSaved?.();
+      return true;
     } catch {
       setApiConnected(false);
       const message = 'Preview only — update could not be saved to Supabase.';
       setSyncMessage(message);
+      return false;
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleSendOrder = () => {
+    if (!task.trim()) {
+      setCommandNotice('Enter an order before sending.');
+      return;
+    }
+    setCommandNotice('');
+    void simulateStatus('working', () => {
+      setCommandNotice(`Order sent to ${selectedAgent}.`);
+      if (!voiceEnabled || typeof window === 'undefined') return;
+      try {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(
+          `${selectedAgent}, order received. I'll handle the ${AGENT_ROLES[selectedAgent]} work.`,
+        );
+        utterance.pitch = VOICE_PROFILES[selectedAgent].pitch;
+        utterance.rate = VOICE_PROFILES[selectedAgent].rate;
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        return;
+      }
+    });
+  };
+
+  const handleCopyPrompt = async () => {
+    const selectedState = agents.find((agent) => agent.agent_name === selectedAgent);
+    const order = task.trim() || selectedState?.current_task || 'No specific order. Ask the user to clarify the task.';
+    const prompt = [
+      `# VS Code Copilot Task: ${selectedAgent}`,
+      '',
+      `You are the **${selectedAgent}**, a ${AGENT_ROLES[selectedAgent]} working in the QG Store project.`,
+      '',
+      '## Assignment',
+      order,
+      '',
+      '## Working guidelines',
+      '- Inspect the relevant code before making changes.',
+      '- Keep changes focused on this assignment and preserve existing behavior.',
+      '- Run the relevant checks before reporting completion.',
+    ].join('\n');
+
+    setCommandNotice('');
+    try {
+      if (!navigator.clipboard?.writeText) {
+        setCommandNotice('Clipboard access is unavailable in this browser.');
+        return;
+      }
+      await navigator.clipboard.writeText(prompt);
+      setCommandNotice(`VS Code Copilot prompt copied for ${selectedAgent}.`);
+    } catch {
+      setCommandNotice('Unable to copy the VS Code Copilot prompt.');
+    }
+  };
+
+  const handleVoiceToggle = () => {
+    if (voiceEnabled && typeof window !== 'undefined') {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        setVoiceEnabled(false);
+        return;
+      }
+    }
+    setVoiceEnabled(!voiceEnabled);
+  };
+
+  const handleSelectAgent = (agentName: AgentName) => {
+    if (agentName !== selectedAgent) {
+      setTask(agents.find((agent) => agent.agent_name === agentName)?.current_task || '');
+    }
+    setSelectedAgent(agentName);
+    setCommandNotice('');
   };
 
   const activeCount = agents.filter((agent) => agent.status === 'working').length;
   const updatedTime = agents.reduce((latest, agent) => (
     agent.updated_at > latest ? agent.updated_at : latest
   ), '');
+  const selectedAgentState = agents.find((agent) => agent.agent_name === selectedAgent);
+  const voiceAvailable = typeof window !== 'undefined'
+    && 'speechSynthesis' in window
+    && typeof SpeechSynthesisUtterance !== 'undefined';
 
   if (!authChecked) {
     return (
@@ -733,6 +831,15 @@ export default function DigitalOffice() {
                 3D
               </button>
             </div>
+            {floorMode === '3d' && (
+              <button
+                type="button"
+                className="office-floor-reset"
+                onClick={() => setResetViewToken((token) => token + 1)}
+              >
+                <RotateCcw size={11} /> Reset View
+              </button>
+            )}
             <span><Radio size={12} /> FEED {apiConnected ? 'SYNC' : 'OFFLINE'}</span>
           </div>
         </div>
@@ -747,6 +854,9 @@ export default function DigitalOffice() {
             <Suspense fallback={<div className="office-3d-loading" role="status">LOADING 3D FLOOR…</div>}>
               <DigitalOffice3D
                 agents={agents}
+                selectedAgent={selectedAgent}
+                resetViewToken={resetViewToken}
+                onSelectAgent={handleSelectAgent}
                 onFallback={() => {
                   setFloorFallbackMessage('3D graphics are unavailable in this browser. Showing the 2D floor instead.');
                   setFloorMode('2d');
@@ -767,42 +877,80 @@ export default function DigitalOffice() {
       </div>
 
       <div className="office-control-panel">
-        <div className="office-control-copy">
-          <span className="office-control-icon"><Activity size={16} /></span>
-          <div>
-            <strong>Control &amp; Simulation</strong>
-            <small>Override an agent state to preview the animation.</small>
+        <div className="office-command-header">
+          <div className="office-control-copy">
+            <span className="office-control-icon"><Activity size={16} /></span>
+            <div>
+              <strong>Command Panel</strong>
+              <small>Issue an order or set a quick state for the selected agent.</small>
+            </div>
+          </div>
+          <div className="office-selected-agent">
+            <span>SELECTED AGENT</span>
+            <strong>{selectedAgent}</strong>
+            <span className={`office-status-pill office-status-pill--${selectedAgentState?.status || 'idle'}`}>
+              <i />{selectedAgentState?.status || 'idle'}
+            </span>
           </div>
         </div>
-        <label className="office-select-wrap">
-          <span>AGENT</span>
-          <select value={selectedAgent} onChange={(event) => setSelectedAgent(event.target.value as AgentName)}>
-            {AGENT_NAMES.map((name) => <option key={name}>{name}</option>)}
-          </select>
-        </label>
-        <label className="office-task-wrap">
-          <span>CURRENT TASK</span>
-          <input
-            value={task}
-            onChange={(event) => setTask(event.target.value.slice(0, 500))}
-            placeholder="Describe what they're working on…"
-            maxLength={500}
-          />
-        </label>
-        <div className="office-control-actions">
-          <button type="button" className="office-action office-action--working" onClick={() => void simulateStatus('working')} disabled={submitting}>
-            <Send size={12} /> Working
-          </button>
-          <button type="button" className="office-action office-action--idle" onClick={() => void simulateStatus('idle')} disabled={submitting}>
-            <Sofa size={12} /> Idle
-          </button>
-          <button type="button" className="office-action office-action--error" onClick={() => void simulateStatus('error')} disabled={submitting}>
-            <span>!</span> Error
-          </button>
-          <button type="button" className="office-action office-action--done" onClick={() => void simulateStatus('done')} disabled={submitting} aria-label="Mark selected agent as done">
-            <Check size={14} />
+        <div className="office-command-entry">
+          <label className="office-select-wrap">
+            <span>AGENT</span>
+            <select value={selectedAgent} onChange={(event) => handleSelectAgent(event.target.value as AgentName)}>
+              {AGENT_NAMES.map((name) => <option key={name}>{name}</option>)}
+            </select>
+          </label>
+          <label className="office-task-wrap">
+            <span>ORDER</span>
+            <input
+              value={task}
+              onChange={(event) => setTask(event.target.value.slice(0, 500))}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) handleSendOrder();
+              }}
+              placeholder="Write an order for this agent…"
+              maxLength={500}
+            />
+          </label>
+          <button
+            type="button"
+            className="office-send-order"
+            onClick={handleSendOrder}
+            disabled={submitting || !task.trim()}
+          >
+            <Send size={13} /> {submitting ? 'SENDING…' : 'SEND ORDER'}
           </button>
         </div>
+        <div className="office-command-footer">
+          <div className="office-control-actions" aria-label="Quick agent states">
+            <button type="button" className="office-action office-action--idle" onClick={() => void simulateStatus('idle')} disabled={submitting}>
+              <Sofa size={12} /> Idle
+            </button>
+            <button type="button" className="office-action office-action--done" onClick={() => void simulateStatus('done')} disabled={submitting}>
+              <Check size={13} /> Done
+            </button>
+            <button type="button" className="office-action office-action--error" onClick={() => void simulateStatus('error')} disabled={submitting}>
+              <span>!</span> Error
+            </button>
+          </div>
+          <div className="office-command-tools">
+            <button type="button" className="office-action office-action--utility" onClick={() => void handleCopyPrompt()}>
+              <Copy size={12} /> Copy Copilot Prompt
+            </button>
+            <button
+              type="button"
+              className="office-action office-action--utility"
+              onClick={handleVoiceToggle}
+              disabled={!voiceAvailable}
+              aria-pressed={voiceEnabled}
+              aria-label={voiceEnabled ? 'Turn voice confirmations off' : 'Turn voice confirmations on'}
+            >
+              {voiceEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
+              Voice {voiceEnabled ? 'On' : 'Off'}
+            </button>
+          </div>
+        </div>
+        {commandNotice && <div className="office-command-notice" role="status">{commandNotice}</div>}
       </div>
       <div className={`office-sync-note${syncMessage ? ' office-sync-note--warning' : ''}`}>
         {apiConnected ? <Wifi size={13} /> : <WifiOff size={13} />}

@@ -2,15 +2,19 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 
 type AgentStatus = 'idle' | 'working' | 'done' | 'error';
+type AgentName = 'App Builder' | 'Scraper & API' | 'Security & Deploy' | 'UI & 3D Designer';
 
 interface AgentState {
-  agent_name: string;
+  agent_name: AgentName;
   status: AgentStatus;
   current_task: string;
 }
 
 interface DigitalOffice3DProps {
   agents: AgentState[];
+  selectedAgent: AgentName;
+  resetViewToken: number;
+  onSelectAgent: (agentName: AgentName) => void;
   onFallback: () => void;
 }
 
@@ -114,14 +118,35 @@ function makeStatusLabel(agent: AgentState) {
   return addLabel(text, color, background, 512, 96);
 }
 
-export default function DigitalOffice3D({ agents, onFallback }: DigitalOffice3DProps) {
+export default function DigitalOffice3D({
+  agents,
+  selectedAgent,
+  resetViewToken,
+  onSelectAgent,
+  onFallback,
+}: DigitalOffice3DProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const agentsRef = useRef(agents);
+  const selectedAgentRef = useRef(selectedAgent);
+  const resetViewTokenRef = useRef(resetViewToken);
+  const onSelectAgentRef = useRef(onSelectAgent);
   const fallbackRef = useRef(onFallback);
 
   useEffect(() => {
     agentsRef.current = agents;
   }, [agents]);
+
+  useEffect(() => {
+    selectedAgentRef.current = selectedAgent;
+  }, [selectedAgent]);
+
+  useEffect(() => {
+    resetViewTokenRef.current = resetViewToken;
+  }, [resetViewToken]);
+
+  useEffect(() => {
+    onSelectAgentRef.current = onSelectAgent;
+  }, [onSelectAgent]);
 
   useEffect(() => {
     fallbackRef.current = onFallback;
@@ -136,16 +161,23 @@ export default function DigitalOffice3D({ agents, onFallback }: DigitalOffice3DP
     let frame = 0;
     let failed = false;
     let pointerDown = false;
+    let hasDragged = false;
     let previousPointer = { x: 0, y: 0 };
-    let azimuth = Math.PI * 0.16;
+    let pointerStart = { x: 0, y: 0 };
+    let azimuth = 0;
     let polar = 0.92;
     const cameraTarget = new THREE.Vector3(0, 0.4, 0);
-    const cameraDistance = 18;
+    let cameraDistance = 18;
     const agentGroups = new Map<string, THREE.Group>();
+    const deskGroups = new Map<string, THREE.Group>();
     const monitorMaterials = new Map<string, THREE.MeshStandardMaterial>();
     const statusLights = new Map<string, THREE.PointLight>();
     const statusSprites = new Map<string, THREE.Sprite | null>();
+    const selectionRings = new Map<string, THREE.Mesh>();
     const deskPositions = new Map<string, number>();
+    let focusedAgentName: AgentName | null = null;
+    let lastSelectedAgent = selectedAgentRef.current;
+    let lastResetViewToken = resetViewTokenRef.current;
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#0b1218');
     scene.fog = new THREE.Fog('#0b1218', 22, 38);
@@ -186,7 +218,7 @@ export default function DigitalOffice3D({ agents, onFallback }: DigitalOffice3DP
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.domElement.className = 'office-3d-canvas';
-      renderer.domElement.setAttribute('aria-label', 'Interactive 3D operations floor. Drag to orbit and tilt the camera.');
+      renderer.domElement.setAttribute('aria-label', 'Interactive 3D operations floor. Click an agent to select; drag to orbit and tilt, and use the wheel to zoom.');
       renderer.domElement.setAttribute('role', 'img');
       renderer.domElement.tabIndex = 0;
 
@@ -230,8 +262,10 @@ export default function DigitalOffice3D({ agents, onFallback }: DigitalOffice3DP
         const x = DESK_XS[index];
         deskPositions.set(name, x);
         const desk = new THREE.Group();
+        desk.userData.agentName = name;
         desk.position.set(x, 0, -1.65);
         scene.add(desk);
+        deskGroups.set(name, desk);
         addBox(desk, [0, 1.02, 0], [2.85, 0.18, 1.42], sharedMaterials.desk);
         addBox(desk, [0, 0.91, 0], [2.87, 0.08, 1.44], sharedMaterials.deskEdge);
         [-1.22, 1.22].forEach((legX) => {
@@ -267,7 +301,23 @@ export default function DigitalOffice3D({ agents, onFallback }: DigitalOffice3DP
         plaque.scale.set(2.15, 0.3, 1);
         scene.add(plaque);
 
+        const selectionRing = new THREE.Mesh(
+          new THREE.RingGeometry(1.23, 1.3, 48),
+          new THREE.MeshBasicMaterial({
+            color: '#70dfc0',
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.46,
+          }),
+        );
+        selectionRing.rotation.x = -Math.PI / 2;
+        selectionRing.position.set(x, 0.018, -1.65);
+        selectionRing.visible = name === selectedAgentRef.current;
+        scene.add(selectionRing);
+        selectionRings.set(name, selectionRing);
+
         const avatar = new THREE.Group();
+        avatar.userData.agentName = name;
         scene.add(avatar);
         const coat = makeMaterial(AGENT_COLORS[index], { roughness: 0.68 });
         const skin = makeMaterial(['#f0bd91', '#d99b76', '#e5b496', '#e8b494'][index]);
@@ -356,8 +406,34 @@ export default function DigitalOffice3D({ agents, onFallback }: DigitalOffice3DP
       resize();
 
       const canvas = renderer.domElement;
+      const pointer = new THREE.Vector2();
+      const raycaster = new THREE.Raycaster();
+      const selectAgentAt = (clientX: number, clientY: number) => {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        pointer.set(
+          ((clientX - rect.left) / rect.width) * 2 - 1,
+          -((clientY - rect.top) / rect.height) * 2 + 1,
+        );
+        raycaster.setFromCamera(pointer, camera);
+        const hit = raycaster.intersectObjects(
+          [...deskGroups.values(), ...agentGroups.values()],
+          true,
+        )[0];
+        let target = hit?.object;
+        while (target && typeof target.userData.agentName !== 'string') {
+          target = target.parent;
+        }
+        const agentName = target?.userData.agentName as AgentName | undefined;
+        if (!agentName) return;
+        focusedAgentName = agentName;
+        onSelectAgentRef.current(agentName);
+      };
       const handlePointerDown = (event: PointerEvent) => {
+        event.preventDefault();
         pointerDown = true;
+        hasDragged = false;
+        pointerStart = { x: event.clientX, y: event.clientY };
         previousPointer = { x: event.clientX, y: event.clientY };
         canvas.setPointerCapture(event.pointerId);
       };
@@ -366,12 +442,22 @@ export default function DigitalOffice3D({ agents, onFallback }: DigitalOffice3DP
         const dx = event.clientX - previousPointer.x;
         const dy = event.clientY - previousPointer.y;
         previousPointer = { x: event.clientX, y: event.clientY };
+        if (Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 4) {
+          hasDragged = true;
+        }
         azimuth -= dx * 0.006;
         polar = THREE.MathUtils.clamp(polar + dy * 0.0045, 0.35, 1.38);
         updateCamera();
       };
-      const handlePointerUp = () => {
+      const handlePointerUp = (event: PointerEvent) => {
+        if (!pointerDown) return;
         pointerDown = false;
+        if (!hasDragged) selectAgentAt(event.clientX, event.clientY);
+      };
+      const handleWheel = (event: WheelEvent) => {
+        event.preventDefault();
+        cameraDistance = THREE.MathUtils.clamp(cameraDistance + event.deltaY * 0.012, 11, 28);
+        updateCamera();
       };
       const handleContextLost = (event: Event) => {
         event.preventDefault();
@@ -381,21 +467,46 @@ export default function DigitalOffice3D({ agents, onFallback }: DigitalOffice3DP
       canvas.addEventListener('pointermove', handlePointerMove);
       canvas.addEventListener('pointerup', handlePointerUp);
       canvas.addEventListener('pointercancel', handlePointerUp);
+      canvas.addEventListener('wheel', handleWheel, { passive: false });
       canvas.addEventListener('webglcontextlost', handleContextLost);
 
       let elapsed = 0;
       let previousTime = 0;
       const animate = (time: number) => {
         if (failed || !renderer) return;
-        elapsed += Math.min(40, time - (previousTime || time));
+        const delta = Math.min(40, time - (previousTime || time));
+        elapsed += delta;
         previousTime = time;
         const pulse = 0.62 + (Math.sin(elapsed / 220) + 1) * 0.16;
+        if (resetViewTokenRef.current !== lastResetViewToken) {
+          lastResetViewToken = resetViewTokenRef.current;
+          azimuth = 0;
+          polar = 0.92;
+          cameraDistance = 18;
+          cameraTarget.set(0, 0.4, 0);
+          focusedAgentName = null;
+          lastSelectedAgent = selectedAgentRef.current;
+        }
+        if (selectedAgentRef.current !== lastSelectedAgent) {
+          lastSelectedAgent = selectedAgentRef.current;
+          focusedAgentName = lastSelectedAgent;
+        }
+        if (focusedAgentName) {
+          const x = deskPositions.get(focusedAgentName) ?? 0;
+          cameraTarget.lerp(
+            new THREE.Vector3(x, 0.4, -1.65),
+            1 - Math.exp(-delta * 0.004),
+          );
+        }
+        updateCamera();
 
         agentsRef.current.forEach((agent, index) => {
           const avatar = agentGroups.get(agent.agent_name);
           const monitor = monitorMaterials.get(agent.agent_name);
           const lamp = statusLights.get(agent.agent_name);
           if (!avatar || !monitor || !lamp) return;
+          const selectionRing = selectionRings.get(agent.agent_name);
+          if (selectionRing) selectionRing.visible = agent.agent_name === selectedAgentRef.current;
           const isIdle = agent.status === 'idle';
           const targetX = isIdle ? LOUNGE_XS[index] : (deskPositions.get(agent.agent_name) ?? DESK_XS[index]);
           const targetZ = isIdle ? 2.9 : -0.1;
@@ -465,6 +576,7 @@ export default function DigitalOffice3D({ agents, onFallback }: DigitalOffice3DP
         canvas.removeEventListener('pointermove', handlePointerMove);
         canvas.removeEventListener('pointerup', handlePointerUp);
         canvas.removeEventListener('pointercancel', handlePointerUp);
+        canvas.removeEventListener('wheel', handleWheel);
         canvas.removeEventListener('webglcontextlost', handleContextLost);
         disposeScene(scene);
         renderer?.dispose();
