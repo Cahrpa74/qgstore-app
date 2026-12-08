@@ -43,8 +43,6 @@ export interface LeadGenResult {
   statusDetail?: string;
 }
 
-export type AppMode = 'LEAD_GEN' | 'HISTORY';
-
 export type ApiTierMode = 'auto' | 'free' | 'paid';
 
 export interface BatchResponseMeta {

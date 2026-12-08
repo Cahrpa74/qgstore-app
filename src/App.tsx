@@ -1,11 +1,18 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
-import { Search, ShieldCheck, Globe, Mail, Link2, Activity, Upload, Download, Clock, FileSpreadsheet, AlertTriangle, X, Square, Phone, MapPin, ExternalLink, RotateCcw, Briefcase, CheckCircle2, Menu, BarChart3, Users, Settings, Copy, Trash2, Play, Save, LayoutDashboard } from 'lucide-react';
+import { Search, ShieldCheck, Globe, Mail, Link2, Activity, Upload, Download, FileSpreadsheet, AlertTriangle, X, Square, Phone, MapPin, ExternalLink, RotateCcw, Briefcase, CheckCircle2, Menu, BarChart3, Users, Settings, Copy, Trash2, Play, Save, LayoutDashboard } from 'lucide-react';
 import { cn } from './lib/utils';
-import { AppMode, ApiTierMode, LeadGenResult, Lead, CompanyIntel } from './types';
+import { ApiTierMode, LeadGenResult, Lead, CompanyIntel } from './types';
 import { leadGenService, TargetInput } from './lib/gemini';
 import { persistenceService, supabase } from './lib/supabase';
+
+const OFFICE_ROUTE = '/ops-cahrpa';
+const DigitalOffice = React.lazy(() => import('./components/DigitalOffice'));
+
+function isOfficeRoute() {
+  return window.location.pathname.replace(/\/+$/, '') === OFFICE_ROUTE;
+}
 
 // Supabase client configured via import.meta.env.VITE_SUPABASE_URL and import.meta.env.VITE_SUPABASE_ANON_KEY
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -1920,91 +1927,26 @@ const LeadFinder = () => {
 };
 
 
-const HistoryView = () => {
-  const [leadhistory, setLeadHistory] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [authError, setAuthError] = useState(false);
+export default function App() {
+  const [isOfficeOpen, setIsOfficeOpen] = useState(isOfficeRoute);
 
   useEffect(() => {
-    const fetchHistory = async () => {
-      try {
-        const leads = await persistenceService.getRecentLeads();
-        setLeadHistory(leads || []);
-        
-        if (supabase) {
-          await supabase.auth.getUser();
-        }
-      } catch (err: any) {
-        console.error("History fetch error:", err);
-        setLeadHistory([]);
-      } finally {
-        setLoading(false);
-      }
+    const handlePopState = () => setIsOfficeOpen(isOfficeRoute());
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || !event.shiftKey || event.key.toLowerCase() !== 'o' || event.repeat) return;
+      event.preventDefault();
+      const shouldOpen = !isOfficeRoute();
+      window.history.pushState({}, '', shouldOpen ? OFFICE_ROUTE : '/');
+      setIsOfficeOpen(shouldOpen);
     };
-    fetchHistory();
+
+    window.addEventListener('popstate', handlePopState);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
-
-  if (authError) {
-    return (
-      <div className="flex flex-col items-center justify-center py-20 glass-panel border-rose-500/20 bg-rose-500/5">
-        <ShieldCheck className="w-12 h-12 text-rose-500 mb-4 opacity-50" />
-        <h2 className="text-xl font-bold text-white mb-2 uppercase tracking-tight">PERSISTENCE_LOCKED</h2>
-        <p className="text-sm text-slate-400 text-center max-w-md font-mono">
-          Could not establish connection to the persistence layer. Please check your Supabase configuration in .env.
-        </p>
-      </div>
-    );
-  }
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <Activity className="w-8 h-8 text-gold-400 animate-spin" />
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-12 pb-20">
-      <section className="space-y-6">
-        <h2 className="text-xl font-light text-white tracking-[0.2em] flex items-center gap-3">
-          <Clock className="w-5 h-5 text-gold-400" />
-          Lead_Discovery_Logs
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {leadhistory && leadhistory.length > 0 ? leadhistory.map((batch) => {
-            if (!batch) return null;
-            return (
-              <div key={batch.id} className="glass-panel p-5 relative group border-white/5 hover:border-gold-500/30 transition-all">
-                <div className="flex justify-between items-start mb-4">
-                  <span className="text-[10px] font-mono text-gold-500 bg-gold-500/5 px-2 py-1 rounded">
-                    {batch.created_at ? new Date(batch.created_at).toLocaleDateString() : 'N/A'}
-                  </span>
-                  <span className="text-[10px] font-mono text-slate-500 uppercase">
-                    {batch.total_leads || 0} Records
-                  </span>
-                </div>
-                <div className="space-y-1 mb-6">
-                  <h4 className="text-sm font-bold text-white truncate">{batch.targets ? batch.targets.join(', ') : 'No Targets'}</h4>
-                  <p className="text-[10px] text-slate-500 uppercase font-mono tracking-widest leading-none">Extraction_Batch</p>
-                </div>
-                <div className="flex justify-between items-center text-[10px] text-slate-400 pt-4 border-t border-white/5">
-                  <span className="flex items-center gap-1.5"><FileSpreadsheet className="w-3 h-3" /> Grounded</span>
-                  <span className="font-mono text-gold-400/60 uppercase">ACTIVE</span>
-                </div>
-              </div>
-            );
-          }) : (
-            <p className="col-span-full py-10 text-center glass-panel border-dashed border-white/10 text-slate-600 font-mono text-xs uppercase tracking-widest">No discovery logs found</p>
-          )}
-        </div>
-      </section>
-    </div>
-  );
-};
-
-export default function App() {
-  const [mode, setMode] = useState<AppMode>('LEAD_GEN');
 
   return (
     <div className="min-h-screen relative overflow-x-hidden font-sans selection:bg-gold-500/30 selection:text-white">
@@ -2030,32 +1972,12 @@ export default function App() {
            </div>
         </div>
 
-         <div className="flex bg-white/5 border border-white/10 rounded-2xl p-1 gap-1">
-            <button 
-              onClick={() => setMode('LEAD_GEN')}
-              className={cn(
-                "px-6 py-2 rounded-xl text-[10px] font-bold tracking-widest uppercase transition-all",
-                mode === 'LEAD_GEN' ? "bg-gold-400/10 text-gold-400 border border-gold-400/20 shadow-[0_0_20px_rgba(212,175,55,0.1)]" : "text-slate-500 hover:text-slate-300"
-              )}
-            >
-              Analysis_Suite
-            </button>
-            <button 
-              onClick={() => setMode('HISTORY')}
-              className={cn(
-                "px-6 py-2 rounded-xl text-[10px] font-bold tracking-widest uppercase transition-all",
-                mode === 'HISTORY' ? "bg-gold-400/10 text-gold-400 border border-gold-400/20 shadow-[0_0_20px_rgba(212,175,55,0.1)]" : "text-slate-500 hover:text-slate-300"
-              )}
-            >
-              Historical_Logs
-            </button>
-         </div>
       </nav>
 
       {/* Primary Command Viewport */}
       <main className="pt-28 pb-20 px-8 relative z-10 max-w-screen-2xl mx-auto min-h-screen">
         <AnimatePresence mode="wait">
-          {mode === 'LEAD_GEN' && (
+          {!isOfficeOpen && (
             <motion.div
               key="leadv"
               initial={{ opacity: 0, scale: 0.98 }}
@@ -2066,15 +1988,17 @@ export default function App() {
               <LeadFinder />
             </motion.div>
           )}
-          {mode === 'HISTORY' && (
+          {isOfficeOpen && (
             <motion.div
-              key="histv"
+              key="officev"
               initial={{ opacity: 0, scale: 0.98 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 1.02 }}
               transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
             >
-              <HistoryView />
+              <React.Suspense fallback={<div className="flex justify-center py-20"><Activity className="h-8 w-8 animate-spin text-gold-400" /></div>}>
+                <DigitalOffice />
+              </React.Suspense>
             </motion.div>
           )}
         </AnimatePresence>

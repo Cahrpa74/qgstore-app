@@ -1,3 +1,65 @@
+// Allowed generic business contact prefixes that should NOT be filtered out
+// These are valid business contact emails that can be saved/returned normally
+const ALLOWED_GENERIC_BUSINESS_PREFIXES = new Set([
+  'info',
+  'marketing',
+  'events',
+  'event',
+  'tradeshow',
+  'tradeshows',
+  'sales',
+  'contact',
+  'contactus',
+  'office',
+  'admin',
+  'hello',
+  'inquiries',
+  'inquiry',
+  'general',
+  'bookings',
+  'travel',
+  'team',
+  'communications',
+  'media',
+]);
+
+// Blocked system/non-outreach email prefixes that should ALWAYS be filtered out
+const BLOCKED_SYSTEM_PREFIXES = new Set([
+  'noreply',
+  'no-reply',
+  'donotreply',
+  'do-not-reply',
+  'mailer-daemon',
+  'postmaster',
+  'webmaster',
+  'abuse',
+  'privacy',
+  'legal',
+  'dmca',
+  'security',
+  'billing',
+  'accounting',
+  'accounts',
+  'ap',
+  'ar',
+  'invoice',
+  'invoices',
+  'payroll',
+  'careers',
+  'career',
+  'jobs',
+  'job',
+  'hr',
+  'humanresources',
+  'recruiting',
+  'recruitment',
+  'talent',
+  'unsubscribe',
+  'support',
+  'helpdesk',
+  'techsupport',
+  'it',
+]);
 const ITALIAN_PEC_DOMAINS = [
   'pec.it',
   'legalmail.it',
@@ -76,6 +138,36 @@ export function sanitizeAndFilterEmail(email: string): string | null {
 }
 
 export function isGenericRoleEmail(email: string): boolean {
+  if (!email) return false;
+  const [localPart = ''] = email.trim().toLowerCase().split('@');
+  return GENERIC_ROLE_REGEX.test(localPart);
+}
+
+// Returns true if the email is an allowed generic business contact that should pass through
+export function isAllowedGenericBusinessEmail(email: string): boolean {
+  if (!email) return false;
+  const [localPart = ''] = email.trim().toLowerCase().split('@');
+  return ALLOWED_GENERIC_BUSINESS_PREFIXES.has(localPart);
+}
+
+// Returns true if the email is a blocked system/non-outreach email that should always be filtered out
+export function isBlockedSystemEmail(email: string): boolean {
+  if (!email) return false;
+  const [localPart = ''] = email.trim().toLowerCase().split('@');
+  return BLOCKED_SYSTEM_PREFIXES.has(localPart);
+}
+
+// Classifies an email into 'allowed', 'blocked', or 'role' categories
+function classifyEmail(localPart: string): 'allowed' | 'blocked' | 'role' {
+  if (ALLOWED_GENERIC_BUSINESS_PREFIXES.has(localPart)) return 'allowed';
+  if (BLOCKED_SYSTEM_PREFIXES.has(localPart)) return 'blocked';
+  // Check if it matches the generic role regex pattern
+  if (GENERIC_ROLE_REGEX.test(localPart)) return 'role';
+  return 'role'; // fallback - treat as role for safety
+}
+
+// Returns true if the email is a generic role email (needs further classification)
+export function isGenericRoleEmailV2(email: string): boolean {
   if (!email) return false;
   const [localPart = ''] = email.trim().toLowerCase().split('@');
   return GENERIC_ROLE_REGEX.test(localPart);

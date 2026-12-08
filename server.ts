@@ -1,14 +1,18 @@
-import 'dotenv/config';
 import { config as dotenvConfig } from 'dotenv';
 import express from 'express';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { decodeRawTextForEmails, sanitizeAndFilterEmail, isGenericRoleEmail } from './src/utils/emailPipeline';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import {
+  decodeRawTextForEmails,
+  sanitizeAndFilterEmail,
+  isGenericRoleEmail,
+  isAllowedGenericBusinessEmail,
+  isBlockedSystemEmail
+} from './src/utils/emailPipeline';
 
-// Load environment variables with correct precedence:
-//   process.env (platform secrets) > .env.local (local dev) > .env
-// dotenv does not override already-set variables by default, so secrets
-// configured in AI Studio Settings > Secrets always take precedence.
+// Load platform variables first, then local overrides, then shared defaults.
 dotenvConfig({ path: '.env.local' });
+dotenvConfig({ path: '.env' });
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
@@ -18,6 +22,94 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
+const isProduction = process.env.NODE_ENV === 'production';
+const OFFICE_SESSION_COOKIE = 'office_session';
+const OFFICE_SESSION_TTL_SECONDS = 8 * 60 * 60;
+const officeConfig = {
+  username: process.env.OFFICE_USERNAME?.trim() || (isProduction ? '' : 'local-office'),
+  password: process.env.OFFICE_PASSWORD || (isProduction ? '' : 'local-office-dev-passphrase'),
+  apiKey: process.env.OFFICE_API_KEY?.trim() || (isProduction ? '' : 'local-office-hook-key-dev-only-not-for-production'),
+  sessionSecret: process.env.OFFICE_SESSION_SECRET || (isProduction ? '' : 'local-office-session-secret-dev-only-not-for-production-2026'),
+};
+
+interface OfficeSessionPayload {
+  sub: 'office-admin';
+  iat: number;
+  exp: number;
+}
+
+function isOfficeAuthConfigured() {
+  return Boolean(
+    officeConfig.username &&
+    officeConfig.password.length >= 16 &&
+    officeConfig.apiKey.length >= 32 &&
+    officeConfig.sessionSecret.length >= 32
+  );
+}
+
+function secretsMatch(candidate: string, expected: string) {
+  const candidateBuffer = Buffer.from(candidate);
+  const expectedBuffer = Buffer.from(expected);
+  return candidateBuffer.length === expectedBuffer.length &&
+    timingSafeEqual(candidateBuffer, expectedBuffer);
+}
+
+function createOfficeSessionToken() {
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const payload = Buffer.from(JSON.stringify({
+    sub: 'office-admin',
+    iat: issuedAt,
+    exp: issuedAt + OFFICE_SESSION_TTL_SECONDS,
+  } satisfies OfficeSessionPayload)).toString('base64url');
+  const signature = createHmac('sha256', officeConfig.sessionSecret).update(payload).digest('base64url');
+  return `${payload}.${signature}`;
+}
+
+function getCookieValue(cookieHeader: string | undefined, cookieName: string) {
+  if (!cookieHeader) return '';
+  for (const cookie of cookieHeader.split(';')) {
+    const separator = cookie.indexOf('=');
+    if (separator < 0 || cookie.slice(0, separator).trim() !== cookieName) continue;
+    return cookie.slice(separator + 1).trim();
+  }
+  return '';
+}
+
+function hasValidOfficeSession(cookieHeader: string | undefined) {
+  if (!officeConfig.sessionSecret) return false;
+  const token = getCookieValue(cookieHeader, OFFICE_SESSION_COOKIE);
+  const separator = token.lastIndexOf('.');
+  if (separator <= 0 || separator === token.length - 1) return false;
+
+  const encodedPayload = token.slice(0, separator);
+  const suppliedSignature = Buffer.from(token.slice(separator + 1), 'base64url');
+  const expectedSignature = createHmac('sha256', officeConfig.sessionSecret).update(encodedPayload).digest();
+  if (
+    suppliedSignature.length !== expectedSignature.length ||
+    !timingSafeEqual(suppliedSignature, expectedSignature)
+  ) return false;
+
+  try {
+    const payload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as Partial<OfficeSessionPayload>;
+    const now = Math.floor(Date.now() / 1000);
+    return payload.sub === 'office-admin' &&
+      typeof payload.iat === 'number' &&
+      payload.iat <= now + 30 &&
+      typeof payload.exp === 'number' &&
+      payload.exp > now &&
+      payload.exp - payload.iat <= OFFICE_SESSION_TTL_SECONDS;
+  } catch {
+    return false;
+  }
+}
+
+function hasOfficeAccess(cookieHeader: string | undefined, apiKeyHeader: string | undefined) {
+  if (!isOfficeAuthConfigured()) return false;
+  const validSession = hasValidOfficeSession(cookieHeader);
+  const validApiKey = typeof apiKeyHeader === 'string' &&
+    secretsMatch(apiKeyHeader, officeConfig.apiKey);
+  return validSession || validApiKey;
+}
 
 type ApiTierMode = 'auto' | 'free' | 'paid';
 
@@ -687,10 +779,12 @@ function createGeminiClient(specificKey?: string): GoogleGenAI | null {
 
 let dbPool: mysql.Pool | null = null;
 let supabase: SupabaseClient | null = null;
+let officeSupabase: SupabaseClient | null = null;
 
 function initSupabase() {
   const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
-  const supabaseKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const supabaseKey = (serviceRoleKey || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
 
   const configured = Boolean(supabaseUrl && supabaseKey && (supabaseUrl.startsWith('http://') || supabaseUrl.startsWith('https://')));
 
@@ -701,6 +795,9 @@ function initSupabase() {
 
   try {
     supabase = createClient(supabaseUrl, supabaseKey);
+    if (serviceRoleKey) {
+      officeSupabase = createClient(supabaseUrl, serviceRoleKey);
+    }
     console.log('[Supabase] Client initialized and configured.');
   } catch (err: any) {
     console.warn('[Supabase] Client init failed:', err.message);
@@ -1046,6 +1143,73 @@ function cleanEmail(email: string): string {
     .replace(/^mail\./i, '')
     .replace(/^mailto:/i, '')
     .trim();
+}
+
+// Helper: returns true if the job title matches non-decision-maker / field / blue-collar / intern roles
+function isExcludedFieldRole(title: string): boolean {
+  const lower = title.toLowerCase().trim();
+  const excludedRoles = [
+    'driver', 'truck driver', 'delivery driver', 'mechanic', 'technician', 'service tech',
+    'installer', 'warehouse', 'forklift', 'yard worker', 'yard staff', 'yard hand',
+    'laborer', 'labourer', 'crew', 'landscape crew', 'grower', 'nursery worker',
+    'greenhouse worker', 'machine operator', 'equipment operator', 'heavy equipment',
+    'welder', 'fabricator', 'machinist', 'janitor', 'custodian', 'cleaner',
+    'maintenance', 'packer', 'loader', 'helper', 'intern', 'internship',
+    'co-op student', 'student', 'apprentice'
+  ];
+  for (const role of excludedRoles) {
+    const regex = new RegExp("\\b" + role + "\\b", "i");
+    if (regex.test(lower)) {
+      // Allow these explicitly
+      if (lower === 'operations manager' || lower === 'sales manager' ||
+          lower === 'general manager' || lower === 'branch manager' ||
+          lower === 'office manager') {
+        continue;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+// Helper: returns a priority number for lead role sorting
+function getLeadRolePriority(title: string, email: string): number {
+  const lower = title.toLowerCase().trim();
+
+  // Priority 1: Trade Show / Event / Event Marketing / Field Marketing / Marketing Manager/Director/Coordinator / Brand Manager / Executive Assistant / Office Manager / Administrative Manager / Travel Coordinator
+  const p1 = ['trade show', 'event', 'event marketing', 'field marketing',
+    'marketing manager', 'marketing director', 'marketing coordinator',
+    'brand manager', 'executive assistant', 'office manager',
+    'administrative manager', 'travel coordinator'];
+  for (const r of p1) {
+    if (lower === r || lower.startsWith(r + ' ') || lower.includes(' ' + r + ' ') || lower.endsWith(' ' + r)) {
+      return 1;
+    }
+  }
+
+  // Priority 2: Sales Manager / Director of Sales / VP of Sales / Regional or National Sales Manager / Business Development Manager / Account Executive / Operations Manager / Director of Operations / Branch Manager
+  const p2 = ['sales manager', 'director of sales', 'vp of sales',
+    'regional sales manager', 'national sales manager',
+    'business development manager', 'account executive',
+    'operations manager', 'director of operations', 'branch manager'];
+  for (const r of p2) {
+    if (lower === r || lower.startsWith(r + ' ') || lower.includes(' ' + r + ' ') || lower.endsWith(' ' + r)) {
+      return 2;
+    }
+  }
+
+  // Priority 3: Owner / Founder / Co-Founder / President / Vice President / CEO / General Manager / Managing Director / Partner
+  const p3 = ['owner', 'founder', 'co-founder', 'president',
+    'vice president', 'ceo', 'general manager',
+    'managing director', 'partner'];
+  for (const r of p3) {
+    if (lower === r || lower.startsWith(r + ' ') || lower.includes(' ' + r + ' ') || lower.endsWith(' ' + r)) {
+      return 3;
+    }
+  }
+
+  // Priority 4: Other valid personal staff roles (not excluded)
+  return 4;
 }
 
 // Generic functional email prefixes that must NEVER be attached to person/lead cards
@@ -2609,6 +2773,11 @@ async function sanitizeLeadGenResult(
       continue;
     }
 
+    // Skip non-decision-maker / field / blue-collar / intern roles
+    if (isExcludedFieldRole(role)) {
+      continue;
+    }
+
     const dedupeKey = `${name.toLowerCase()}::${role.toLowerCase()}`;
     if (seenNames.has(dedupeKey)) continue;
     seenNames.add(dedupeKey);
@@ -2626,6 +2795,7 @@ async function sanitizeLeadGenResult(
 
     const emailInfo = classifyAndSanitizeEmail(l?.email_placeholder, domain, siteEmails, name);
     const emailStatus = await verifyEmailStatus(emailInfo.email, emailInfo.type);
+    const priority = getLeadRolePriority(role, emailInfo.email);
     leads.push({
       name,
       role,
@@ -2635,8 +2805,16 @@ async function sanitizeLeadGenResult(
       linkedinUrl,
       verifiedOnLinkedIn,
       email_verified_status: emailStatus,
+      // Priority is calculated for sorting; leads will be sorted by the caller
     });
   }
+
+  // Sort leads by role priority (highest priority first)
+  leads.sort((a, b) => {
+    const priorityA = getLeadRolePriority(a.role, a.email_placeholder || '');
+    const priorityB = getLeadRolePriority(b.role, b.email_placeholder || '');
+    return priorityB - priorityA; // Higher priority first
+  });
 
   const location =
     (typeof rawIntel.location === 'string' && rawIntel.location.trim()
@@ -3040,6 +3218,114 @@ async function startServer() {
   initDatabase();
   initSupabase();
 
+  app.post('/api/office/login', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!isOfficeAuthConfigured()) {
+      return res.status(503).json({ error: 'Office authentication is not configured securely on the server.' });
+    }
+
+    const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (username.length > 128 || password.length > 1024) {
+      return res.status(401).json({ error: 'Invalid username or password.' });
+    }
+
+    const usernameMatches = secretsMatch(username, officeConfig.username);
+    const passwordMatches = secretsMatch(password, officeConfig.password);
+    if (!usernameMatches || !passwordMatches) {
+      return res.status(401).json({ error: 'Invalid username or password.' });
+    }
+
+    const secureCookie = isProduction ? '; Secure' : '';
+    const sessionToken = createOfficeSessionToken();
+    res.setHeader(
+      'Set-Cookie',
+      `${OFFICE_SESSION_COOKIE}=${sessionToken}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${OFFICE_SESSION_TTL_SECONDS}${secureCookie}`,
+    );
+    return res.json({ authenticated: true });
+  });
+
+  app.post('/api/office/logout', (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const secureCookie = isProduction ? '; Secure' : '';
+    res.setHeader(
+      'Set-Cookie',
+      `${OFFICE_SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT${secureCookie}`,
+    );
+    return res.status(204).end();
+  });
+
+  app.get('/api/office/me', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    return res.json({ authenticated: isOfficeAuthConfigured() && hasValidOfficeSession(req.headers.cookie) });
+  });
+
+  app.get('/api/agent-status', async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!hasOfficeAccess(_req.headers.cookie, _req.get('x-office-key'))) {
+      return res.status(401).json({ error: 'Unauthorized.' });
+    }
+    if (!officeSupabase) {
+      return res.status(503).json({ error: 'Server-side Supabase service role key is required for agent status.' });
+    }
+
+    const { data, error } = await officeSupabase
+      .from('agent_status')
+      .select('agent_name, status, current_task, updated_at')
+      .order('agent_name');
+
+    if (error) {
+      console.error('[Agent Status] Fetch failed:', error.message);
+      return res.status(500).json({ error: 'Unable to fetch agent status.', details: error.message });
+    }
+
+    return res.json({ agents: data });
+  });
+
+  app.post('/api/agent-status', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!hasOfficeAccess(req.headers.cookie, req.get('x-office-key'))) {
+      return res.status(401).json({ error: 'Unauthorized.' });
+    }
+
+    const allowedAgents = ['App Builder', 'Scraper & API', 'Security & Deploy'];
+    const allowedStatuses = ['idle', 'working', 'error', 'done'];
+    const agentName = typeof req.body?.agent_name === 'string' ? req.body.agent_name.trim() : '';
+    const status = typeof req.body?.status === 'string' ? req.body.status : '';
+    const currentTask = typeof req.body?.current_task === 'string' ? req.body.current_task.trim() : '';
+
+    if (!allowedAgents.includes(agentName) || !allowedStatuses.includes(status) || currentTask.length > 500) {
+      return res.status(400).json({
+        error: 'Provide a supported agent_name, status, and a current_task no longer than 500 characters.',
+      });
+    }
+
+    if (!officeSupabase) {
+      return res.status(503).json({ error: 'Server-side Supabase service role key is required for agent status.' });
+    }
+
+    const { data, error } = await officeSupabase
+      .from('agent_status')
+      .upsert(
+        {
+          agent_name: agentName,
+          status,
+          current_task: currentTask,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'agent_name' },
+      )
+      .select('agent_name, status, current_task, updated_at')
+      .single();
+
+    if (error) {
+      console.error('[Agent Status] Update failed:', error.message);
+      return res.status(500).json({ error: 'Unable to update agent status.', details: error.message });
+    }
+
+    return res.json({ agent: data });
+  });
+
   app.get('/api/keys/status', (_req, res) => {
     res.json(keyPool.getStatus());
   });
@@ -3369,7 +3655,7 @@ Research the company "${company || domain}"${lockedUserDomain ? ` (LOCKED offici
 Follow this step-by-step verification process:
 1. Domain Integrity: ${lockedUserDomain ? `KEEP "domain" strictly equal to "${lockedUserDomain}". If it redirects (e.g. to ${websiteIntel?.redirectedDomain || 'another storefront'}), place the redirect domain in "companyIntel.redirectedDomain" and NEVER replace "${lockedUserDomain}".` : 'Verify the real official website domain.'}
 2. Industry & Brand Check: Identify the real brand name (${websiteIntel?.brandName || company || domain}) and its exact industry${batchIndustry ? ` (compare against "${batchIndustry}")` : ''}.
-3. Role Audit: Check whether the requested positions (${targetRoles.join(', ')}) exist on the company website or public profiles.
+3. Role Audit: Check whether the requested positions (${targetRoles.join(', ')}) exist on the company website or public profiles. **Priority 1-3 roles are preferred for trade show exhibitor outreach**: Trade Show/Event roles, Marketing Manager/Director/Coordinator, Brand Manager, Executive Assistant, Office Manager, Administrative Manager, Travel Coordinator. **EXPLICITLY IGNORE and EXCLUDE field/technical/entry roles** (Driver, Mechanic, Service Technician, Installer, Warehouse, Yard, Grower, Landscape Crew, Laborer, Intern, Apprentice) even if they appear on the website. These non-decision-maker roles should be filtered out.
 4. LinkedIn & Web Verification: ${useSearchGrounding ? `Use Google Search with "<Brand Name>" + "<Industry>" + role titles and "site:linkedin.com/in" / "site:linkedin.com/company" to verify real decision-makers belonging specifically to this company in this industry, capturing linkedinUrl.` : 'Use ONLY the verified live discovery intel below. Do NOT invent unverified names or guess unverified domains.'}
 ${siteContext}
 
@@ -3380,6 +3666,8 @@ STRICT ACCURACY RULES:
 - ALWAYS return the person's exact, real current job title as stated on their LinkedIn profile or company website (e.g., "Co-Founder & CEO", "VP of Operations").
 - NEVER rename, relabel, or force a person's job title to match one of the requested targetRoles.
 - If the requested target roles are not found and you fall back to executives/leadership, keep their true title verbatim.
+- Allowed generic business emails (info@, marketing@, events@, sales@, contact@, office@, admin@, hello@, inquiries@, general@, bookings@, travel@, team@, communications@, media@) may be returned when found on the website, labeled accurately (e.g., "Marketing Contact", "General Inquiry", "Sales Contact", "Events Contact") without inventing a fake person name.
+- Generic system/non-outreach emails (noreply@, no-reply@, donotreply@, mailer-daemon@, postmaster@, webmaster@, abuse@, privacy@, legal@, dmca@, security@, billing@, accounting@, accounts@, ap@, ar@, invoice@, invoices@, payroll@, careers@, career@, jobs@, job@, hr@, humanresources@, recruiting@, recruitment@, talent@, unsubscribe@, support@, helpdesk@, techsupport@, it@) must be filtered out and NOT included in the leads array.
       `.trim();
     };
 
