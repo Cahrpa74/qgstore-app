@@ -5,6 +5,7 @@ import './DigitalOffice.css';
 
 type AgentName = 'App Builder' | 'Scraper & API' | 'Security & Deploy' | 'UI & 3D Designer';
 type AgentStatus = 'idle' | 'working' | 'error' | 'done';
+type CameraPreset = 'overview' | 'desks' | 'lounge';
 
 interface AgentState {
   agent_name: AgentName;
@@ -391,6 +392,7 @@ export default function DigitalOffice() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [floorMode, setFloorMode] = useState<'2d' | '3d'>('2d');
   const [floorFallbackMessage, setFloorFallbackMessage] = useState('');
+  const [cameraPreset, setCameraPreset] = useState<CameraPreset>('overview');
   const [resetViewToken, setResetViewToken] = useState(0);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [commandNotice, setCommandNotice] = useState('');
@@ -706,6 +708,11 @@ export default function DigitalOffice() {
     setCommandNotice('');
   };
 
+  const handleCameraPreset = (preset: CameraPreset) => {
+    setCameraPreset(preset);
+    setResetViewToken((token) => token + 1);
+  };
+
   const activeCount = agents.filter((agent) => agent.status === 'working').length;
   const updatedTime = agents.reduce((latest, agent) => (
     agent.updated_at > latest ? agent.updated_at : latest
@@ -832,13 +839,20 @@ export default function DigitalOffice() {
               </button>
             </div>
             {floorMode === '3d' && (
-              <button
-                type="button"
-                className="office-floor-reset"
-                onClick={() => setResetViewToken((token) => token + 1)}
-              >
-                <RotateCcw size={11} /> Reset View
-              </button>
+              <>
+                <div className="office-camera-presets" role="group" aria-label="3D camera presets">
+                  <button type="button" aria-pressed={cameraPreset === 'overview'} onClick={() => handleCameraPreset('overview')}>Overview</button>
+                  <button type="button" aria-pressed={cameraPreset === 'desks'} onClick={() => handleCameraPreset('desks')}>Desks</button>
+                  <button type="button" aria-pressed={cameraPreset === 'lounge'} onClick={() => handleCameraPreset('lounge')}>Lounge</button>
+                </div>
+                <button
+                  type="button"
+                  className="office-floor-reset"
+                  onClick={() => handleCameraPreset('overview')}
+                >
+                  <RotateCcw size={11} /> Reset View
+                </button>
+              </>
             )}
             <span><Radio size={12} /> FEED {apiConnected ? 'SYNC' : 'OFFLINE'}</span>
           </div>
@@ -855,6 +869,7 @@ export default function DigitalOffice() {
               <DigitalOffice3D
                 agents={agents}
                 selectedAgent={selectedAgent}
+                cameraPreset={cameraPreset}
                 resetViewToken={resetViewToken}
                 onSelectAgent={handleSelectAgent}
                 onFallback={() => {

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 
 type AgentStatus = 'idle' | 'working' | 'done' | 'error';
 type AgentName = 'App Builder' | 'Scraper & API' | 'Security & Deploy' | 'UI & 3D Designer';
+type CameraPreset = 'overview' | 'desks' | 'lounge';
 
 interface AgentState {
   agent_name: AgentName;
@@ -13,6 +14,7 @@ interface AgentState {
 interface DigitalOffice3DProps {
   agents: AgentState[];
   selectedAgent: AgentName;
+  cameraPreset: CameraPreset;
   resetViewToken: number;
   onSelectAgent: (agentName: AgentName) => void;
   onFallback: () => void;
@@ -22,6 +24,16 @@ const AGENT_COLORS = ['#e5a84b', '#58b8a5', '#9a82dd', '#5489c9'];
 const AGENT_NAMES = ['App Builder', 'Scraper & API', 'Security & Deploy', 'UI & 3D Designer'];
 const DESK_XS = [-6.6, -2.2, 2.2, 6.6];
 const LOUNGE_XS = [-3.6, -1.2, 1.2, 3.6];
+const CAMERA_PRESETS: Record<CameraPreset, {
+  azimuth: number;
+  polar: number;
+  distance: number;
+  target: [number, number, number];
+}> = {
+  overview: { azimuth: 0, polar: 0.92, distance: 18, target: [0, 0.4, 0] },
+  desks: { azimuth: 0, polar: 0.78, distance: 15.5, target: [0, 0.4, -1.1] },
+  lounge: { azimuth: 0, polar: 1.04, distance: 13.5, target: [0, 0.4, 1.8] },
+};
 
 function makeMaterial(color: THREE.ColorRepresentation, options: THREE.MeshStandardMaterialParameters = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.78, ...options });
@@ -121,6 +133,7 @@ function makeStatusLabel(agent: AgentState) {
 export default function DigitalOffice3D({
   agents,
   selectedAgent,
+  cameraPreset,
   resetViewToken,
   onSelectAgent,
   onFallback,
@@ -128,6 +141,7 @@ export default function DigitalOffice3D({
   const mountRef = useRef<HTMLDivElement>(null);
   const agentsRef = useRef(agents);
   const selectedAgentRef = useRef(selectedAgent);
+  const cameraPresetRef = useRef(cameraPreset);
   const resetViewTokenRef = useRef(resetViewToken);
   const onSelectAgentRef = useRef(onSelectAgent);
   const fallbackRef = useRef(onFallback);
@@ -139,6 +153,10 @@ export default function DigitalOffice3D({
   useEffect(() => {
     selectedAgentRef.current = selectedAgent;
   }, [selectedAgent]);
+
+  useEffect(() => {
+    cameraPresetRef.current = cameraPreset;
+  }, [cameraPreset]);
 
   useEffect(() => {
     resetViewTokenRef.current = resetViewToken;
@@ -172,12 +190,15 @@ export default function DigitalOffice3D({
     const deskGroups = new Map<string, THREE.Group>();
     const monitorMaterials = new Map<string, THREE.MeshStandardMaterial>();
     const statusLights = new Map<string, THREE.PointLight>();
+    const deskLampLights = new Map<string, THREE.PointLight>();
+    const lampShadeMaterials = new Map<string, THREE.MeshStandardMaterial>();
     const statusSprites = new Map<string, THREE.Sprite | null>();
     const selectionRings = new Map<string, THREE.Mesh>();
     const deskPositions = new Map<string, number>();
     let focusedAgentName: AgentName | null = null;
     let lastSelectedAgent = selectedAgentRef.current;
     let lastResetViewToken = resetViewTokenRef.current;
+    const focusTarget = new THREE.Vector3();
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#0b1218');
     scene.fog = new THREE.Fog('#0b1218', 22, 38);
@@ -223,7 +244,7 @@ export default function DigitalOffice3D({
       renderer.domElement.tabIndex = 0;
 
       scene.add(new THREE.HemisphereLight('#a5d5d3', '#182128', 2.2));
-      const keyLight = new THREE.DirectionalLight('#e5f6e8', 3.2);
+      const keyLight = new THREE.DirectionalLight('#e5f0e2', 2.35);
       keyLight.position.set(-5, 12, 8);
       keyLight.castShadow = true;
       keyLight.shadow.mapSize.set(1024, 1024);
@@ -235,19 +256,98 @@ export default function DigitalOffice3D({
 
       const floor = new THREE.Mesh(
         new THREE.PlaneGeometry(20, 12),
-        makeMaterial('#142127', { roughness: 0.94 }),
+        makeMaterial('#202d30', { roughness: 0.98 }),
       );
       floor.rotation.x = -Math.PI / 2;
-      floor.position.y = -0.07;
+      floor.position.y = -0.055;
       floor.receiveShadow = true;
       scene.add(floor);
 
-      const grid = new THREE.GridHelper(20, 40, '#31514f', '#22353a');
-      grid.position.y = -0.045;
-      scene.add(grid);
+      addBox(scene, [0, -0.32, 0], [20.35, 0.5, 12.35], makeMaterial('#172328'));
       addBox(scene, [0, -0.28, -5.85], [20, 0.45, 0.28], makeMaterial('#26383c'));
       addBox(scene, [-9.85, -0.28, 0], [0.28, 0.45, 12], makeMaterial('#26383c'));
       addBox(scene, [9.85, -0.28, 0], [0.28, 0.45, 12], makeMaterial('#26383c'));
+      const floorBorder = makeMaterial('#334347', { roughness: 0.92 });
+      addBox(scene, [0, -0.02, -5.84], [20, 0.07, 0.25], floorBorder);
+      addBox(scene, [0, -0.02, 5.84], [20, 0.07, 0.25], floorBorder);
+      addBox(scene, [-9.84, -0.02, 0], [0.25, 0.07, 12], floorBorder);
+      addBox(scene, [9.84, -0.02, 0], [0.25, 0.07, 12], floorBorder);
+
+      const wallMat = makeMaterial('#344348', { roughness: 0.96 });
+      const wallTrim = makeMaterial('#526366', { roughness: 0.78 });
+      const woodSlatMaterials = [
+        makeMaterial('#725d49', { roughness: 0.88 }),
+        makeMaterial('#80684f', { roughness: 0.88 }),
+        makeMaterial('#665644', { roughness: 0.88 }),
+      ];
+      const backWallZ = -5.85;
+      addBox(scene, [-6.65, 2.18, backWallZ], [6.7, 4.36, 0.32], wallMat);
+      addBox(scene, [6.65, 2.18, backWallZ], [6.7, 4.36, 0.32], wallMat);
+      addBox(scene, [0, 0.5, backWallZ], [6.6, 1, 0.32], wallMat);
+      addBox(scene, [0, 3.68, backWallZ], [6.6, 1.32, 0.32], wallMat);
+
+      const sideWallMat = makeMaterial('#2b393e', { roughness: 0.96 });
+      addBox(scene, [-9.84, 1.86, -2.68], [0.32, 3.72, 6.34], sideWallMat);
+      addBox(scene, [9.84, 1.86, -2.68], [0.32, 3.72, 6.34], sideWallMat);
+
+      const windowPane = new THREE.Mesh(
+        new THREE.PlaneGeometry(6.12, 1.92),
+        makeMaterial('#5f9294', {
+          emissive: '#45777b',
+          emissiveIntensity: 0.42,
+          metalness: 0.08,
+          roughness: 0.32,
+        }),
+      );
+      windowPane.position.set(0, 2.04, -5.99);
+      scene.add(windowPane);
+      const windowFrame = makeMaterial('#809194', { roughness: 0.6 });
+      addBox(scene, [0, 1.03, -5.68], [6.58, 0.14, 0.42], windowFrame);
+      addBox(scene, [0, 3.05, -5.68], [6.58, 0.14, 0.42], windowFrame);
+      [-3.22, 3.22].forEach((x) => addBox(scene, [x, 2.04, -5.68], [0.14, 2.12, 0.42], windowFrame));
+      [-1.08, 1.08].forEach((x) => addBox(scene, [x, 2.04, -5.69], [0.065, 1.9, 0.24], windowFrame));
+      const windowLight = new THREE.PointLight('#9edfe0', 2.1, 10, 2);
+      windowLight.position.set(0, 2.35, -5.1);
+      scene.add(windowLight);
+
+      [-1, 1].forEach((side) => {
+        for (let slat = 0; slat < 7; slat += 1) {
+          const x = side * (4.02 + slat * 0.17);
+          addBox(
+            scene,
+            [x, 2.04, -5.62],
+            [0.075, 2.55, 0.15],
+            woodSlatMaterials[slat % woodSlatMaterials.length],
+          );
+        }
+        for (let slat = 0; slat < 6; slat += 1) {
+          const z = -5.15 + slat * 0.58;
+          addBox(
+            scene,
+            [side * 9.63, 2.0, z],
+            [0.11, 2.35, 0.09],
+            woodSlatMaterials[(slat + 1) % woodSlatMaterials.length],
+          );
+        }
+      });
+
+      const boardFrame = makeMaterial('#263438', { roughness: 0.72 });
+      const boardSurface = makeMaterial('#d2d7ca', {
+        emissive: '#303a36',
+        emissiveIntensity: 0.28,
+        roughness: 0.52,
+      });
+      addBox(scene, [6.72, 2.18, -5.59], [2.65, 1.62, 0.16], boardFrame);
+      addBox(scene, [6.72, 2.18, -5.49], [2.42, 1.38, 0.035], boardSurface);
+      const markerInk = makeMaterial('#598477', { roughness: 0.8 });
+      addBox(scene, [6.34, 2.53, -5.465], [0.78, 0.035, 0.012], markerInk);
+      addBox(scene, [6.16, 2.38, -5.465], [0.42, 0.025, 0.012], markerInk);
+      addBox(scene, [7.12, 2.37, -5.465], [0.72, 0.025, 0.012], markerInk);
+      const shelfMaterial = makeMaterial('#695641', { roughness: 0.88 });
+      addBox(scene, [6.72, 1.3, -5.4], [2.95, 0.12, 0.48], shelfMaterial);
+      [-0.95, 0.95].forEach((offset) => {
+        addBox(scene, [6.72 + offset, 1.12, -5.52], [0.1, 0.28, 0.1], wallTrim);
+      });
 
       const sharedMaterials = {
         desk: makeMaterial('#425057'),
@@ -256,6 +356,7 @@ export default function DigitalOffice3D({
         monitorBody: makeMaterial('#26343a'),
         keyboard: makeMaterial('#8b9b96'),
         chair: makeMaterial('#33474b'),
+        lampBase: makeMaterial('#344045'),
       };
 
       AGENT_NAMES.forEach((name, index) => {
@@ -288,6 +389,25 @@ export default function DigitalOffice3D({
         addBox(monitor, [0, -0.08, 0], [0.12, 0.26, 0.12], sharedMaterials.monitorBody);
         addBox(monitor, [0, -0.2, 0.04], [0.54, 0.06, 0.34], sharedMaterials.monitorBody);
         addBox(desk, [0, 1.15, 0.38], [0.86, 0.07, 0.32], sharedMaterials.keyboard);
+
+        const lampX = -0.94;
+        const lampZ = -0.28;
+        addBox(desk, [lampX, 1.14, lampZ], [0.32, 0.055, 0.3], sharedMaterials.lampBase);
+        addBox(desk, [lampX, 1.36, lampZ], [0.07, 0.4, 0.07], sharedMaterials.lampBase);
+        const lampShade = makeMaterial('#d7a860', {
+          emissive: '#ffbb68',
+          emissiveIntensity: 0.16,
+          roughness: 0.68,
+        });
+        const shadeMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.22, 0.2, 8), lampShade);
+        shadeMesh.position.set(lampX, 1.58, lampZ);
+        shadeMesh.castShadow = true;
+        desk.add(shadeMesh);
+        lampShadeMaterials.set(name, lampShade);
+        const deskLamp = new THREE.PointLight('#ffc77a', 0.12, 3.8, 2);
+        deskLamp.position.set(lampX, 1.55, lampZ);
+        desk.add(deskLamp);
+        deskLampLights.set(name, deskLamp);
 
         const seat = new THREE.Group();
         seat.position.set(x, 0, 0.4);
@@ -480,10 +600,11 @@ export default function DigitalOffice3D({
         const pulse = 0.62 + (Math.sin(elapsed / 220) + 1) * 0.16;
         if (resetViewTokenRef.current !== lastResetViewToken) {
           lastResetViewToken = resetViewTokenRef.current;
-          azimuth = 0;
-          polar = 0.92;
-          cameraDistance = 18;
-          cameraTarget.set(0, 0.4, 0);
+          const preset = CAMERA_PRESETS[cameraPresetRef.current];
+          azimuth = preset.azimuth;
+          polar = preset.polar;
+          cameraDistance = preset.distance;
+          cameraTarget.set(preset.target[0], preset.target[1], preset.target[2]);
           focusedAgentName = null;
           lastSelectedAgent = selectedAgentRef.current;
         }
@@ -493,18 +614,24 @@ export default function DigitalOffice3D({
         }
         if (focusedAgentName) {
           const x = deskPositions.get(focusedAgentName) ?? 0;
-          cameraTarget.lerp(
-            new THREE.Vector3(x, 0.4, -1.65),
-            1 - Math.exp(-delta * 0.004),
+          focusTarget.set(
+            THREE.MathUtils.clamp(x, -2.35, 2.35),
+            0.4,
+            THREE.MathUtils.clamp(-1.65, -1.35, 1.8),
           );
+          cameraTarget.lerp(focusTarget, 1 - Math.exp(-delta * 0.004));
         }
+        cameraTarget.x = THREE.MathUtils.clamp(cameraTarget.x, -2.35, 2.35);
+        cameraTarget.z = THREE.MathUtils.clamp(cameraTarget.z, -1.35, 1.8);
         updateCamera();
 
         agentsRef.current.forEach((agent, index) => {
           const avatar = agentGroups.get(agent.agent_name);
           const monitor = monitorMaterials.get(agent.agent_name);
           const lamp = statusLights.get(agent.agent_name);
-          if (!avatar || !monitor || !lamp) return;
+          const deskLamp = deskLampLights.get(agent.agent_name);
+          const lampShade = lampShadeMaterials.get(agent.agent_name);
+          if (!avatar || !monitor || !lamp || !deskLamp || !lampShade) return;
           const selectionRing = selectionRings.get(agent.agent_name);
           if (selectionRing) selectionRing.visible = agent.agent_name === selectedAgentRef.current;
           const isIdle = agent.status === 'idle';
@@ -522,9 +649,23 @@ export default function DigitalOffice3D({
                 ? '#48dfbd'
                 : '#293f3c';
           monitor.emissive.set(statusColor);
-          monitor.emissiveIntensity = agent.status === 'error' ? pulse * 1.45 : isIdle ? 0.35 : 1.05;
+          monitor.emissiveIntensity = agent.status === 'error'
+            ? pulse * 0.72
+            : agent.status === 'working'
+              ? 0.68
+              : agent.status === 'done'
+                ? 0.42
+                : 0.22;
           lamp.color.set(statusColor);
-          lamp.intensity = isIdle ? 0 : agent.status === 'error' ? pulse * 1.7 : 1.1;
+          lamp.intensity = agent.status === 'working'
+            ? 0.58
+            : agent.status === 'error'
+              ? pulse * 0.68
+              : agent.status === 'done'
+                ? 0.36
+                : 0.16;
+          deskLamp.intensity = agent.status === 'working' ? 1.3 : 0.12;
+          lampShade.emissiveIntensity = agent.status === 'working' ? 0.76 : 0.12;
 
           const previousSprite = statusSprites.get(agent.agent_name);
           const currentText = previousSprite
