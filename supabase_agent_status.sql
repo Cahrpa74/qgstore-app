@@ -16,7 +16,8 @@ insert into public.agent_status (agent_name, status, current_task)
 values
   ('App Builder', 'idle', ''),
   ('Scraper & API', 'idle', ''),
-  ('Security & Deploy', 'idle', '')
+  ('Security & Deploy', 'idle', ''),
+  ('UI & 3D Designer', 'idle', '')
 on conflict (agent_name) do nothing;
 
 do $$

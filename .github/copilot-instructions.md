@@ -10,4 +10,4 @@
 
   ## Digital Office Status
   - At the start of a major task, call `node scripts/office-ping.mjs "<Agent Name>" working "<Short task description>"`. On success, call `node scripts/office-ping.mjs "<Agent Name>" done "<Brief result>"`; on failure, call it with `error` and a brief reason.
-  - Use only the configured agent names: `App Builder`, `Scraper & API`, or `Security & Deploy`.
+  - Use only the configured agent names: `App Builder`, `Scraper & API`, `Security & Deploy`, or `UI & 3D Designer`.

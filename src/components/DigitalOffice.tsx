@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { Activity, Check, Coffee, LockKeyhole, LogOut, Monitor, Radio, RefreshCw, Send, Sofa, Sprout, Wifi, WifiOff } from 'lucide-react';
 import './DigitalOffice.css';
 
-type AgentName = 'App Builder' | 'Scraper & API' | 'Security & Deploy';
+type AgentName = 'App Builder' | 'Scraper & API' | 'Security & Deploy' | 'UI & 3D Designer';
 type AgentStatus = 'idle' | 'working' | 'error' | 'done';
 
 interface AgentState {
@@ -15,7 +15,9 @@ interface AgentState {
 
 const SCENE_WIDTH = 1120;
 const SCENE_HEIGHT = 560;
-const AGENT_NAMES: AgentName[] = ['App Builder', 'Scraper & API', 'Security & Deploy'];
+const DESK_XS = [165, 428, 692, 955];
+const LOUNGE_XS = [230, 435, 660, 900];
+const AGENT_NAMES: AgentName[] = ['App Builder', 'Scraper & API', 'Security & Deploy', 'UI & 3D Designer'];
 const INITIAL_AGENTS: AgentState[] = AGENT_NAMES.map((agent_name) => ({
   agent_name,
   status: 'idle',
@@ -27,6 +29,7 @@ const AVATARS = [
   { coat: '#e5a84b', trim: '#ffda82', hair: '#263447', skin: '#f0bd91', accent: '#ffb84d' },
   { coat: '#58b8a5', trim: '#a3f0d7', hair: '#30304b', skin: '#d99b76', accent: '#5ee4c3' },
   { coat: '#9a82dd', trim: '#c4b5ff', hair: '#452f33', skin: '#e5b496', accent: '#c2a2ff' },
+  { coat: '#5489c9', trim: '#a8d7ff', hair: '#26364c', skin: '#e8b494', accent: '#75c5ff' },
 ];
 
 const STATUS_COLORS: Record<AgentStatus, string> = {
@@ -133,9 +136,8 @@ function drawScene(ctx: CanvasRenderingContext2D, agents: AgentState[], position
   ctx.strokeRect(46, 74, 1028, 460);
   ctx.setLineDash([]);
 
-  const deskXs = [215, 560, 905];
   agents.forEach((agent, index) => {
-    const x = deskXs[index];
+    const x = DESK_XS[index];
     const y = 111;
     const working = agent.status === 'working' || agent.status === 'done';
     const error = agent.status === 'error';
@@ -273,7 +275,7 @@ function drawScene(ctx: CanvasRenderingContext2D, agents: AgentState[], position
   ctx.fillRect(571, 379, 12, 4);
 
   agents.forEach((agent, index) => {
-    const current = positions.get(agent.agent_name) || { x: 470 + index * 75, y: 430 };
+    const current = positions.get(agent.agent_name) || { x: LOUNGE_XS[index], y: 430 };
     const palette = AVATARS[index];
     const walk = agent.status === 'idle'
       ? Math.sin(time / 140 + index) * 1.5
@@ -465,7 +467,7 @@ export default function DigitalOffice() {
     if (!canvas || !container || !context) return undefined;
 
     const positions = new Map<AgentName, { x: number; y: number }>(
-      AGENT_NAMES.map((name, index) => [name, { x: 470 + index * 74, y: 428 }]),
+      AGENT_NAMES.map((name, index) => [name, { x: LOUNGE_XS[index], y: 428 }]),
     );
     let frame = 0;
     let lastFrame = 0;
@@ -489,13 +491,12 @@ export default function DigitalOffice() {
     const animate = (time: number) => {
       const delta = Math.min(40, time - (lastFrame || time));
       lastFrame = time;
-      const desks = [215, 560, 905];
       agentRef.current.forEach((agent, index) => {
         const position = positions.get(agent.agent_name);
         if (!position) return;
         const target = agent.status === 'idle'
-          ? { x: [452, 560, 668][index], y: 421 }
-          : { x: desks[index], y: 263 };
+          ? { x: LOUNGE_XS[index], y: 421 }
+          : { x: DESK_XS[index], y: 263 };
         const step = Math.min(1, delta * 0.0022);
         position.x += (target.x - position.x) * step;
         position.y += (target.y - position.y) * step;
@@ -676,7 +677,7 @@ export default function DigitalOffice() {
         <div>
           <div className="office-kicker"><span /> LIVE AGENT FLOOR · QG SYSTEMS</div>
           <h2>Digital <em>Office</em></h2>
-          <p>Three minds, one shared workspace. Watch the operation unfold.</p>
+          <p>Four minds, one shared workspace. Watch the operation unfold.</p>
         </div>
         <div className="office-header-actions">
           <div className="office-live-state">
@@ -715,7 +716,7 @@ export default function DigitalOffice() {
           <canvas
             ref={canvasRef}
             className="office-canvas"
-            aria-label="Animated pixel-art office showing the three agents at their desks or in the lounge"
+            aria-label="Animated pixel-art office showing four agents at their desks or in the lounge"
           />
         </div>
         <div className="office-room-bottomline">
