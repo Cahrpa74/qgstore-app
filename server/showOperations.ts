@@ -18,6 +18,8 @@ export interface ParsedShowPricing {
   city: string;
   start_date: string | null;
   end_date: string | null;
+  priced_checkin: string | null;
+  priced_checkout: string | null;
   nights: number | null;
   hotel_name: string;
   hotel_address: string;
@@ -232,6 +234,7 @@ export function parseShowPricingXlsx(filename: string, base64: string): ParsedSh
     : combinedHeader?.start_date
       ? { start: combinedHeader.start_date, end: combinedHeader.end_date }
       : parseDateRange(pricedFrom || context);
+  const pricedDates = pricedFrom ? parseDateRange(pricedFrom) : { start: null, end: null };
   const nightsMatch = context.match(/\b(\d+)\s*nights?\b/i);
   const nights = nightsMatch ? Number(nightsMatch[1]) : hotels.find((hotel) => hotel.nights)?.nights ?? null;
 
@@ -249,6 +252,8 @@ export function parseShowPricingXlsx(filename: string, base64: string): ParsedSh
     city,
     start_date: showDates.start,
     end_date: showDates.end,
+    priced_checkin: pricedDates.start,
+    priced_checkout: pricedDates.end,
     nights,
     hotel_name: preferredHotel.hotel_name,
     hotel_address: preferredHotel.hotel_address,

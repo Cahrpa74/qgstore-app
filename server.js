@@ -2,7 +2,7 @@
 import { config as dotenvConfig } from "dotenv";
 import express from "express";
 import { createClient } from "@supabase/supabase-js";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 // src/utils/emailPipeline.ts
 var ITALIAN_PEC_DOMAINS = [
@@ -221,6 +221,7 @@ function parseShowPricingXlsx(filename, base64) {
   const pricedFrom = context.match(/(?:^|\n)\s*Priced from\s+([^\r\n|]+)/i)?.[1]?.trim() || matchLabel(context, ["Priced from"]) || "";
   const dateRange = parseDateRange(labeledDates);
   const showDates = dateRange.start ? dateRange : combinedHeader?.start_date ? { start: combinedHeader.start_date, end: combinedHeader.end_date } : parseDateRange(pricedFrom || context);
+  const pricedDates = pricedFrom ? parseDateRange(pricedFrom) : { start: null, end: null };
   const nightsMatch = context.match(/\b(\d+)\s*nights?\b/i);
   const nights = nightsMatch ? Number(nightsMatch[1]) : hotels.find((hotel) => hotel.nights)?.nights ?? null;
   const preferredHotel = hotels.filter((hotel) => hotel.exclusive_rate !== null).sort((left, right) => (left.exclusive_rate ?? Number.MAX_SAFE_INTEGER) - (right.exclusive_rate ?? Number.MAX_SAFE_INTEGER))[0] || hotels[0];
@@ -233,6 +234,8 @@ CLICK HERE TO SECURE YOUR ROOM`;
     city,
     start_date: showDates.start,
     end_date: showDates.end,
+    priced_checkin: pricedDates.start,
+    priced_checkout: pricedDates.end,
     nights,
     hotel_name: preferredHotel.hotel_name,
     hotel_address: preferredHotel.hotel_address,
@@ -653,9 +656,6 @@ function extractSignNowLink(record) {
 function extractSignNowDocumentName(record) {
   return String(record.document_name || record.name || record.original_filename || "").trim();
 }
-function extractSignNowDocumentId(record) {
-  return String(record.id || record.document_id || "").trim();
-}
 function extractSignNowStatus(record) {
   const invites = Array.isArray(record.field_invites) ? record.field_invites : [];
   const statuses = invites.flatMap((invite) => {
@@ -866,6 +866,94 @@ async function requestOfficeChatReply(agentName, message, history) {
   console.error("[Office Chat] Configured chat providers failed:", [...new Set(errors)].join("; "));
   throw new Error("Configured chat providers are unavailable.");
 }
+var SHOW_OPERATIONS_COLUMNS = "show_key, show_name, venue, city_state, start_date, end_date, priced_checkin, priced_checkout, nights, pricing_status, booking_platform, cancellation_deadline, hotel_offers, leads_count, mailshake_campaign_id, mailshake_status, signnow_link, signnow_status, generated_campaign_copy, notes, updated_at";
+var ShowDatabaseError = class extends Error {
+  constructor(diagnostic) {
+    super(diagnostic.message);
+    this.diagnostic = diagnostic;
+    this.name = "ShowDatabaseError";
+  }
+};
+function redactShowDiagnostic(value) {
+  if (typeof value !== "string" || !value) return null;
+  let text = value.replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]").replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}\b/g, "[redacted token]").replace(/\b(?:sk|pk|sb)_[A-Za-z0-9_-]{16,}\b/gi, "[redacted key]").replace(/\b(password|passwd|token|api[_-]?key|secret)\s*[:=]\s*[^,\s;]+/gi, "$1=[redacted]").replace(/(postgres(?:ql)?:\/\/)[^/@:\s]+:[^/@\s]+@/gi, "$1[redacted]@");
+  for (const [name, secret] of Object.entries(process.env)) {
+    if (secret && secret.length >= 8 && /(?:KEY|SECRET|TOKEN|PASSWORD|PASS|DATABASE_URL|SERVICE_ROLE)$/i.test(name)) {
+      text = text.split(secret).join("[redacted]");
+    }
+  }
+  return text.slice(0, 1200);
+}
+function safeShowDatabaseDiagnostic(error) {
+  const record = error && typeof error === "object" ? error : {};
+  const message = redactShowDiagnostic(record.message) || redactShowDiagnostic(error instanceof Error ? error.message : null) || "Database request failed.";
+  return {
+    code: typeof record.code === "string" ? record.code.slice(0, 80) : null,
+    message,
+    details: redactShowDiagnostic(record.details),
+    hint: redactShowDiagnostic(record.hint)
+  };
+}
+function showDatabaseError(label, error) {
+  const diagnostic = safeShowDatabaseDiagnostic(error);
+  console.error(`[Show Operations] ${label} failed:`, diagnostic);
+  return new ShowDatabaseError(diagnostic);
+}
+function showDatabaseResponseError(message, diagnostic) {
+  const cause = [diagnostic.code, diagnostic.message].filter(Boolean).join(": ");
+  return `${message} (${cause})`;
+}
+function showKeyFromName(name) {
+  const slug = normalizeShowName(name).replace(/\s+/g, "-").slice(0, 180) || "show";
+  return `${slug}-${createHash("md5").update(name).digest("hex").slice(0, 12)}`;
+}
+function legacyHotelOfferFromInput(input) {
+  const offer = {};
+  const textFields = [
+    ["hotel_name", "hotel_name"],
+    ["hotel_address", "hotel_address"],
+    ["hotel_rating", "rating"],
+    ["hotel_distance", "distance"]
+  ];
+  for (const [inputField, offerField] of textFields) {
+    if (input[inputField] === void 0) continue;
+    const value = stringValue(input[inputField], 500);
+    if (value === null && input[inputField] !== null) return { offer: null, error: `${inputField} has an invalid value.` };
+    offer[offerField] = value;
+  }
+  for (const field of ["exclusive_rate", "regular_rate", "con_rate", "tbo_rate"]) {
+    if (input[field] === void 0) continue;
+    const value = moneyValue(input[field]);
+    if (input[field] !== null && value === null) return { offer: null, error: `${field} must be a non-negative number or null.` };
+    offer[field] = value;
+  }
+  return { offer: Object.keys(offer).length ? offer : null, error: null };
+}
+function toOfficeShowApiRow(row) {
+  const hotelOptions = Array.isArray(row.hotel_offers) ? row.hotel_offers.filter((offer) => Boolean(offer) && typeof offer === "object") : Array.isArray(row.hotel_options) ? row.hotel_options.filter((offer) => Boolean(offer) && typeof offer === "object") : [];
+  const preferredHotel = hotelOptions.slice().sort((left, right) => {
+    const leftRate = Number(left.exclusive_rate);
+    const rightRate = Number(right.exclusive_rate);
+    return (Number.isFinite(leftRate) ? leftRate : Number.MAX_SAFE_INTEGER) - (Number.isFinite(rightRate) ? rightRate : Number.MAX_SAFE_INTEGER);
+  })[0] || {};
+  const platform = row.booking_platform;
+  return {
+    ...row,
+    id: String(row.show_key || row.id || ""),
+    city: row.city_state ?? row.city ?? null,
+    cancellation_provider: platform === "TBO" || platform === "Travellanda" ? platform : null,
+    hotel_options: hotelOptions,
+    hotel_name: preferredHotel.hotel_name ?? row.hotel_name ?? null,
+    hotel_address: preferredHotel.hotel_address ?? row.hotel_address ?? null,
+    hotel_rating: preferredHotel.rating ?? row.hotel_rating ?? null,
+    hotel_distance: preferredHotel.distance ?? row.hotel_distance ?? null,
+    con_rate: preferredHotel.con_rate ?? row.con_rate ?? null,
+    tbo_rate: preferredHotel.tbo_rate ?? row.tbo_rate ?? null,
+    exclusive_rate: preferredHotel.exclusive_rate ?? row.exclusive_rate ?? null,
+    regular_rate: preferredHotel.regular_rate ?? row.regular_rate ?? null,
+    mailshake_copy: row.generated_campaign_copy ?? row.mailshake_copy ?? null
+  };
+}
 function isValidShowDate(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = /* @__PURE__ */ new Date(`${value}T00:00:00Z`);
@@ -878,15 +966,16 @@ function daysUntil(value) {
   return Math.ceil((date - today) / 864e5);
 }
 function enrichShowRow(row) {
-  const daysUntilShow = daysUntil(row.start_date);
-  const daysUntilCancellation = daysUntil(row.cancellation_deadline);
+  const apiRow = toOfficeShowApiRow(row);
+  const daysUntilShow = daysUntil(apiRow.start_date);
+  const daysUntilCancellation = daysUntil(apiRow.cancellation_deadline);
   const urgency = daysUntilShow !== null && daysUntilShow < 30 || daysUntilCancellation !== null && daysUntilCancellation <= 5 ? "critical" : daysUntilShow !== null && daysUntilShow < 60 ? "warning" : "normal";
   return {
-    ...row,
+    ...apiRow,
     days_until_show: daysUntilShow,
     days_until_cancellation: daysUntilCancellation,
     urgency,
-    is_unworked: row.pricing_status === "pending_pricing" || row.mailshake_status === "not_started"
+    is_unworked: apiRow.pricing_status === "pending_pricing" || apiRow.mailshake_status === "not_started"
   };
 }
 function normalizeShowName(value) {
@@ -958,48 +1047,42 @@ function matchShowName(candidate, rows) {
   });
 }
 function safeIntegrationError(error) {
-  return error instanceof Error ? error.message.slice(0, 200) : "Integration request failed.";
+  if (error instanceof ShowDatabaseError) {
+    const { code, message, details, hint } = error.diagnostic;
+    return [code, message, details, hint].filter(Boolean).join(": ").slice(0, 500);
+  }
+  return redactShowDiagnostic(error instanceof Error ? error.message : null) || "Integration request failed.";
 }
 async function saveShowPricing(pricing) {
-  if (!officeSupabase) throw new Error("Server-side Supabase service role key is required.");
+  if (!officeSupabase) throw new Error("Supabase service configuration is missing on server.");
+  const showName = stringValue(pricing.show_name, 180);
+  if (!showName) throw new Error("The parsed show name is invalid.");
   const row = {
-    show_name: pricing.show_name,
-    hotel_name: pricing.hotel_name,
-    con_rate: pricing.con_rate,
-    tbo_rate: pricing.tbo_rate,
-    exclusive_rate: pricing.exclusive_rate,
-    regular_rate: pricing.regular_rate,
-    hotel_options: pricing.hotel_options,
-    mailshake_copy: pricing.mailshake_copy,
+    show_key: showKeyFromName(showName),
+    show_name: showName,
+    venue: pricing.venue || null,
+    city_state: pricing.city || null,
+    start_date: pricing.start_date || null,
+    end_date: pricing.end_date || null,
+    priced_checkin: pricing.priced_checkin || null,
+    priced_checkout: pricing.priced_checkout || null,
+    nights: pricing.nights,
     pricing_status: "priced",
+    hotel_offers: pricing.hotel_options,
+    generated_campaign_copy: pricing.mailshake_copy,
     updated_at: (/* @__PURE__ */ new Date()).toISOString()
   };
-  for (const [field, value] of Object.entries({
-    venue: pricing.venue,
-    city: pricing.city,
-    start_date: pricing.start_date,
-    end_date: pricing.end_date,
-    nights: pricing.nights,
-    hotel_address: pricing.hotel_address,
-    hotel_rating: pricing.hotel_rating,
-    hotel_distance: pricing.hotel_distance
-  })) {
-    if (value !== "" && value !== null) row[field] = value;
-  }
-  const { data, error } = await officeSupabase.from("show_operations").upsert(row, { onConflict: "show_name" }).select("*").single();
-  if (error) {
-    console.error("[Show Operations] Pricing upsert failed:", error.message);
-    throw new Error("Unable to save the parsed pricing sheet.");
-  }
+  const { data, error } = await officeSupabase.from("show_operations").upsert(row, { onConflict: "show_key" }).select(SHOW_OPERATIONS_COLUMNS).single();
+  if (error) throw showDatabaseError("Pricing upsert", error);
   return data;
 }
 async function saveEmailShowUpdates(messages) {
-  if (!officeSupabase) throw new Error("Server-side Supabase service role key is required.");
+  if (!officeSupabase) throw new Error("Supabase service configuration is missing on server.");
   let priced = 0;
   let updated = 0;
   let skipped = 0;
-  const { data: existingRows, error } = await officeSupabase.from("show_operations").select("id, show_name");
-  if (error) throw new Error("Unable to load shows for mailbox matching.");
+  const { data: existingRows, error } = await officeSupabase.from("show_operations").select("show_key, show_name");
+  if (error) throw showDatabaseError("Mailbox show lookup", error);
   const shows = existingRows || [];
   for (const message of messages) {
     let pricedMessage = false;
@@ -1033,6 +1116,7 @@ ${message.body}`;
     const showName = String(matched?.show_name || details.show_name || "").trim();
     if (!showName) continue;
     const update = {
+      show_key: showKeyFromName(showName),
       show_name: showName,
       updated_at: (/* @__PURE__ */ new Date()).toISOString()
     };
@@ -1040,16 +1124,17 @@ ${message.body}`;
       update.pricing_status = "pending_pricing";
       update.mailshake_status = "not_started";
     }
-    for (const field of ["venue", "city", "start_date", "end_date", "signnow_link"]) {
+    for (const field of ["venue", "start_date", "end_date", "signnow_link"]) {
       const value = details[field];
       if (value) update[field] = value;
     }
+    if (details.city) update.city_state = details.city;
     if (cancellation) {
-      update.cancellation_provider = cancellation.provider;
+      update.booking_platform = cancellation.provider;
       update.cancellation_deadline = cancellation.date;
     }
-    const { data, error: upsertError } = await officeSupabase.from("show_operations").upsert(update, { onConflict: "show_name" }).select("*").single();
-    if (upsertError) throw new Error("Unable to save a show found in a mailbox.");
+    const { data, error: upsertError } = await officeSupabase.from("show_operations").upsert(update, { onConflict: "show_key" }).select(SHOW_OPERATIONS_COLUMNS).single();
+    if (upsertError) throw showDatabaseError("Mailbox show upsert", upsertError);
     const existingIndex = shows.findIndex((show) => show.show_name === showName);
     if (existingIndex >= 0) shows[existingIndex] = { ...shows[existingIndex], ...data };
     else shows.push(data);
@@ -3448,19 +3533,22 @@ async function startServer() {
   app.get("/api/office/shows", requireOfficeAccess, async (_req, res) => {
     res.set("Cache-Control", "no-store");
     if (!officeSupabase) {
-      return res.status(503).json({ error: "Server-side Supabase service role key is required." });
+      return res.status(503).json({ error: "Supabase service configuration is missing on server." });
     }
-    const { data, error } = await officeSupabase.from("show_operations").select("*").order("start_date", { ascending: true, nullsFirst: false });
+    const { data, error } = await officeSupabase.from("show_operations").select(SHOW_OPERATIONS_COLUMNS).order("start_date", { ascending: true, nullsFirst: false });
     if (error) {
-      console.error("[Show Operations] Fetch failed:", error.message);
-      return res.status(500).json({ error: "Unable to fetch show operations." });
+      const databaseError = showDatabaseError("Fetch", error);
+      return res.status(500).json({
+        error: showDatabaseResponseError("Unable to fetch show operations.", databaseError.diagnostic),
+        diagnostic: databaseError.diagnostic
+      });
     }
     return res.json({ shows: (data || []).map((row) => enrichShowRow(row)) });
   });
   app.post("/api/office/shows/parse-xlsx", requireOfficeAccess, async (req, res) => {
     res.set("Cache-Control", "no-store");
     if (!officeSupabase) {
-      return res.status(503).json({ error: "Server-side Supabase service role key is required." });
+      return res.status(503).json({ error: "Supabase service configuration is missing on server." });
     }
     const filename = typeof req.body?.filename === "string" ? req.body.filename.trim() : "";
     const base64 = typeof req.body?.base64 === "string" ? req.body.base64 : "";
@@ -3478,14 +3566,20 @@ async function startServer() {
       const row = await saveShowPricing(parsed);
       return res.json({ show: enrichShowRow(row), pricing: parsed });
     } catch (error) {
-      console.error("[Show Operations] Pricing save failed:", safeIntegrationError(error));
-      return res.status(500).json({ error: "Unable to save the parsed pricing sheet." });
+      const diagnostic = error instanceof ShowDatabaseError ? error.diagnostic : safeShowDatabaseDiagnostic(error);
+      if (!(error instanceof ShowDatabaseError)) {
+        console.error("[Show Operations] Pricing save failed:", diagnostic);
+      }
+      return res.status(500).json({
+        error: showDatabaseResponseError("Unable to save the parsed pricing sheet.", diagnostic),
+        diagnostic
+      });
     }
   });
   app.post("/api/office/shows/sync", requireOfficeAccess, async (_req, res) => {
     res.set("Cache-Control", "no-store");
     if (!officeSupabase) {
-      return res.status(503).json({ error: "Server-side Supabase service role key is required." });
+      return res.status(503).json({ error: "Supabase service configuration is missing on server." });
     }
     const flags = getOfficeIntegrationFlags();
     const summary = {};
@@ -3511,19 +3605,20 @@ async function startServer() {
         const replyPayload = await fetchMailshake("activity/replies", { perPage: "100" });
         const campaigns = listFromPayload(campaignPayload, ["campaigns", "results", "items", "data"]);
         const replies = listFromPayload(replyPayload, ["replies", "results", "items", "data"]);
-        const { data: showsData, error: showsError } = await officeSupabase.from("show_operations").select("id, show_name");
-        if (showsError) throw new Error("Unable to load shows for Mailshake matching.");
+        const { data: showsData, error: showsError } = await officeSupabase.from("show_operations").select("show_key, show_name");
+        if (showsError) throw showDatabaseError("Mailshake show lookup", showsError);
         const shows = showsData || [];
         let matchedCount = 0;
+        let statsFetched = 0;
         const errors = [];
         for (const campaign of campaigns) {
           const campaignName = mailshakeCampaignName(campaign);
           const show = matchShowName(campaignName, shows);
           const campaignId = mailshakeCampaignId(campaign);
           if (!show || !campaignId) continue;
-          let stats = null;
           try {
-            stats = await fetchMailshake("campaigns/stats", { campaignID: campaignId });
+            const stats = await fetchMailshake("campaigns/stats", { campaignID: campaignId });
+            if (Object.keys(stats).length > 0) statsFetched += 1;
           } catch (error) {
             errors.push(safeIntegrationError(error));
           }
@@ -3537,10 +3632,9 @@ async function startServer() {
             mailshake_status: hasReply ? "replied" : paused ? "paused" : "active",
             updated_at: (/* @__PURE__ */ new Date()).toISOString()
           };
-          if (stats) update.mailshake_stats = stats;
-          const { error: updateError } = await officeSupabase.from("show_operations").update(update).eq("id", show.id);
+          const { error: updateError } = await officeSupabase.from("show_operations").update(update).eq("show_key", show.show_key);
           if (updateError) {
-            errors.push("Unable to update a matching show campaign.");
+            errors.push(safeIntegrationError(showDatabaseError("Mailshake show update", updateError)));
             continue;
           }
           matchedCount += 1;
@@ -3550,6 +3644,7 @@ async function startServer() {
           campaigns: campaigns.length,
           matched: matchedCount,
           replies: replies.length,
+          stats: statsFetched,
           ...errors.length ? { errors: [...new Set(errors)].slice(0, 5) } : {}
         };
       } catch (error) {
@@ -3561,8 +3656,8 @@ async function startServer() {
     } else {
       try {
         const documents = await fetchSignNowDocuments();
-        const { data: showsData, error: showsError } = await officeSupabase.from("show_operations").select("id, show_name");
-        if (showsError) throw new Error("Unable to load shows for SignNow matching.");
+        const { data: showsData, error: showsError } = await officeSupabase.from("show_operations").select("show_key, show_name");
+        if (showsError) throw showDatabaseError("SignNow show lookup", showsError);
         const shows = showsData || [];
         let matchedCount = 0;
         for (const document of documents) {
@@ -3573,12 +3668,10 @@ async function startServer() {
           const update = {};
           if (link) update.signnow_link = link;
           if (status) update.signnow_status = status;
-          const documentId = extractSignNowDocumentId(document);
-          if (documentId) update.signnow_document_id = documentId;
           if (!Object.keys(update).length) continue;
           update.updated_at = (/* @__PURE__ */ new Date()).toISOString();
-          const { error: updateError } = await officeSupabase.from("show_operations").update(update).eq("id", show.id);
-          if (updateError) throw new Error("Unable to update a matching SignNow document.");
+          const { error: updateError } = await officeSupabase.from("show_operations").update(update).eq("show_key", show.show_key);
+          if (updateError) throw showDatabaseError("SignNow show update", updateError);
           matchedCount += 1;
         }
         summary.signnow = { configured: true, documents: documents.length, matched: matchedCount };
@@ -3591,7 +3684,7 @@ async function startServer() {
   app.post("/api/office/shows", requireOfficeAccess, async (req, res) => {
     res.set("Cache-Control", "no-store");
     if (!officeSupabase) {
-      return res.status(503).json({ error: "Server-side Supabase service role key is required." });
+      return res.status(503).json({ error: "Supabase service configuration is missing on server." });
     }
     const emailText = typeof req.body?.email_text === "string" ? req.body.email_text.slice(0, 3e4) : "";
     const parsedEmail = emailText ? extractShowEmailDetails(emailText) : {};
@@ -3601,39 +3694,74 @@ async function startServer() {
     }
     const input = req.body && typeof req.body === "object" ? req.body : {};
     const row = {
-      show_name: showName
+      show_key: showKeyFromName(showName),
+      show_name: showName,
+      updated_at: (/* @__PURE__ */ new Date()).toISOString()
     };
-    for (const field of ["venue", "city", "hotel_name", "hotel_address", "hotel_rating", "hotel_distance", "mailshake_copy"]) {
-      const supplied = stringValue(input[field], field === "mailshake_copy" ? 5e3 : 500);
-      const parsed = parsedEmail[field];
-      if (supplied !== null) row[field] = supplied;
-      else if (typeof parsed === "string" && parsed) row[field] = parsed;
+    for (const [inputField, column, parsedField, maxLength] of [
+      ["venue", "venue", "venue", 500],
+      ["city_state", "city_state", "city", 500],
+      ["generated_campaign_copy", "generated_campaign_copy", "mailshake_copy", 5e3],
+      ["notes", "notes", "notes", 5e3]
+    ]) {
+      const alias = inputField === "city_state" ? input.city : inputField === "generated_campaign_copy" ? input.mailshake_copy : void 0;
+      const raw = input[inputField] ?? alias ?? parsedEmail[parsedField];
+      if (raw === void 0) continue;
+      const value = stringValue(raw, maxLength);
+      if (value === null && raw !== null) return res.status(400).json({ error: `${inputField} has an invalid value.` });
+      row[column] = value || null;
     }
-    for (const field of ["start_date", "end_date", "cancellation_deadline"]) {
-      const value = input[field] ?? parsedEmail[field];
-      if (value == null || value === "") continue;
+    for (const field of ["start_date", "end_date", "priced_checkin", "priced_checkout", "cancellation_deadline"]) {
+      const isSupplied = Object.prototype.hasOwnProperty.call(input, field);
+      const value = isSupplied ? input[field] : parsedEmail[field];
+      if (value === void 0) continue;
+      if (value === null || typeof value === "string" && !value.trim()) {
+        if (isSupplied) row[field] = null;
+        continue;
+      }
       if (!isValidShowDate(value)) return res.status(400).json({ error: `${field} must use YYYY-MM-DD format.` });
       row[field] = value;
     }
-    if (input.cancellation_provider || parsedEmail.cancellation_provider) {
-      const provider = String(input.cancellation_provider || parsedEmail.cancellation_provider);
-      if (!["TBO", "Travellanda"].includes(provider)) {
-        return res.status(400).json({ error: "cancellation_provider must be TBO or Travellanda." });
+    const hasBookingPlatform = Object.prototype.hasOwnProperty.call(input, "booking_platform") || Object.prototype.hasOwnProperty.call(input, "cancellation_provider");
+    const bookingPlatform = input.booking_platform ?? input.cancellation_provider ?? parsedEmail.cancellation_provider;
+    if (bookingPlatform !== void 0) {
+      if (bookingPlatform === null || bookingPlatform === "") {
+        if (hasBookingPlatform) row.booking_platform = null;
+      } else {
+        const platform = String(bookingPlatform);
+        if (!["TBO", "Travellanda"].includes(platform)) {
+          return res.status(400).json({ error: "booking_platform must be TBO or Travellanda." });
+        }
+        row.booking_platform = platform;
       }
-      row.cancellation_provider = provider;
     }
-    if (input.signnow_link || parsedEmail.signnow_link) {
+    if (Object.prototype.hasOwnProperty.call(input, "signnow_link") || parsedEmail.signnow_link) {
       const link = input.signnow_link ?? parsedEmail.signnow_link;
-      if (!isHttpUrl(link)) return res.status(400).json({ error: "signnow_link must be an HTTP or HTTPS URL." });
-      row.signnow_link = link;
+      if (link === null || link === "") row.signnow_link = null;
+      else if (!isHttpUrl(link)) return res.status(400).json({ error: "signnow_link must be an HTTP or HTTPS URL." });
+      else row.signnow_link = link;
     }
-    if (input.pricing_status === "priced") row.pricing_status = "priced";
-    if (typeof input.mailshake_status === "string" && input.mailshake_status.length <= 80) row.mailshake_status = input.mailshake_status;
-    for (const field of ["exclusive_rate", "regular_rate", "con_rate", "tbo_rate"]) {
-      if (input[field] === void 0 || input[field] === null || input[field] === "") continue;
-      const value = moneyValue(input[field]);
-      if (value === null) return res.status(400).json({ error: `${field} must be a non-negative number.` });
-      row[field] = value;
+    if (Object.prototype.hasOwnProperty.call(input, "signnow_status")) {
+      const value = stringValue(input.signnow_status, 80);
+      if (value === null && input.signnow_status !== null) return res.status(400).json({ error: "signnow_status has an invalid value." });
+      row.signnow_status = value || null;
+    }
+    if (input.pricing_status !== void 0) {
+      if (!["pending_pricing", "priced"].includes(String(input.pricing_status))) {
+        return res.status(400).json({ error: "pricing_status must be pending_pricing or priced." });
+      }
+      row.pricing_status = input.pricing_status;
+    }
+    if (input.mailshake_status !== void 0) {
+      if (typeof input.mailshake_status !== "string" || input.mailshake_status.length > 80) {
+        return res.status(400).json({ error: "mailshake_status must be a short text value." });
+      }
+      row.mailshake_status = input.mailshake_status;
+    }
+    if (input.mailshake_campaign_id !== void 0) {
+      const value = stringValue(input.mailshake_campaign_id, 200);
+      if (value === null && input.mailshake_campaign_id !== null) return res.status(400).json({ error: "mailshake_campaign_id has an invalid value." });
+      row.mailshake_campaign_id = value || null;
     }
     if (input.nights !== void 0 && input.nights !== null && input.nights !== "") {
       const nights = Number(input.nights);
@@ -3642,60 +3770,82 @@ async function startServer() {
       }
       row.nights = nights;
     }
-    const { data: existing, error: existingError } = await officeSupabase.from("show_operations").select("id").eq("show_name", showName).maybeSingle();
-    if (existingError) return res.status(500).json({ error: "Unable to check for an existing show." });
-    if (!existing) {
-      row.pricing_status = input.pricing_status === "priced" ? "priced" : "pending_pricing";
-      row.mailshake_status = typeof input.mailshake_status === "string" && input.mailshake_status.length <= 80 ? input.mailshake_status : "not_started";
-    } else {
-      if (input.pricing_status === "priced") row.pricing_status = "priced";
-      if (typeof input.mailshake_status === "string" && input.mailshake_status.length <= 80) {
-        row.mailshake_status = input.mailshake_status;
-      }
+    if (input.leads_count !== void 0) {
+      const leadsCount = Number(input.leads_count);
+      if (!Number.isInteger(leadsCount) || leadsCount < 0) return res.status(400).json({ error: "leads_count must be a non-negative integer." });
+      row.leads_count = leadsCount;
     }
-    if (existing) row.updated_at = (/* @__PURE__ */ new Date()).toISOString();
-    const saved = existing ? await officeSupabase.from("show_operations").update(row).eq("id", existing.id).select("*").single() : await officeSupabase.from("show_operations").insert(row).select("*").single();
-    const { data, error } = saved;
+    const suppliedOffers = input.hotel_offers ?? input.hotel_options;
+    if (suppliedOffers !== void 0) {
+      if (!Array.isArray(suppliedOffers) || suppliedOffers.length > 100 || suppliedOffers.some((offer) => !offer || typeof offer !== "object" || Array.isArray(offer))) {
+        return res.status(400).json({ error: "hotel_offers must be an array of hotel objects." });
+      }
+      row.hotel_offers = suppliedOffers;
+    } else {
+      const { offer, error: error2 } = legacyHotelOfferFromInput(input);
+      if (error2) return res.status(400).json({ error: error2 });
+      if (offer) row.hotel_offers = [offer];
+    }
+    const { data, error } = await officeSupabase.from("show_operations").upsert(row, { onConflict: "show_key" }).select(SHOW_OPERATIONS_COLUMNS).single();
     if (error) {
-      console.error("[Show Operations] Manual create failed:", error.message);
-      return res.status(500).json({ error: "Unable to save the show." });
+      const databaseError = showDatabaseError("Manual show upsert", error);
+      return res.status(500).json({
+        error: showDatabaseResponseError("Unable to save the show.", databaseError.diagnostic),
+        diagnostic: databaseError.diagnostic
+      });
     }
     return res.status(201).json({ show: enrichShowRow(data) });
   });
   app.patch("/api/office/shows/:id", requireOfficeAccess, async (req, res) => {
     res.set("Cache-Control", "no-store");
     if (!officeSupabase) {
-      return res.status(503).json({ error: "Server-side Supabase service role key is required." });
+      return res.status(503).json({ error: "Supabase service configuration is missing on server." });
     }
     const input = req.body && typeof req.body === "object" ? req.body : {};
     const patch = {};
-    const textFields = ["show_name", "venue", "city", "hotel_name", "hotel_address", "hotel_rating", "hotel_distance", "mailshake_campaign_id", "mailshake_copy"];
-    for (const field of textFields) {
-      if (input[field] === void 0) continue;
-      const value = stringValue(input[field], field === "mailshake_copy" ? 5e3 : field === "show_name" ? 180 : 500);
-      if (value === null || field === "show_name" && !value) {
-        return res.status(400).json({ error: `${field} has an invalid value.` });
+    const textFields = [
+      ["show_name", "show_name", 180],
+      ["venue", "venue", 500],
+      ["city_state", "city_state", 500],
+      ["mailshake_campaign_id", "mailshake_campaign_id", 200],
+      ["mailshake_status", "mailshake_status", 80],
+      ["signnow_status", "signnow_status", 80],
+      ["generated_campaign_copy", "generated_campaign_copy", 5e3],
+      ["notes", "notes", 5e3]
+    ];
+    for (const [inputField, column, maxLength] of textFields) {
+      const alias = inputField === "city_state" ? input.city : inputField === "generated_campaign_copy" ? input.mailshake_copy : void 0;
+      const hasAlias = inputField === "city_state" ? Object.prototype.hasOwnProperty.call(input, "city") : inputField === "generated_campaign_copy" ? Object.prototype.hasOwnProperty.call(input, "mailshake_copy") : false;
+      if (input[inputField] === void 0 && !hasAlias) continue;
+      const raw = input[inputField] ?? alias;
+      const value = stringValue(raw, maxLength);
+      if (value === null && raw !== null || (inputField === "show_name" || inputField === "mailshake_status") && !value) {
+        return res.status(400).json({ error: `${inputField} has an invalid value.` });
       }
+      patch[column] = value || null;
+    }
+    for (const field of ["start_date", "end_date", "priced_checkin", "priced_checkout", "cancellation_deadline"]) {
+      if (input[field] === void 0) continue;
+      const value = input[field];
+      if (value === null || typeof value === "string" && !value.trim()) {
+        patch[field] = null;
+        continue;
+      }
+      if (!isValidShowDate(value)) return res.status(400).json({ error: `${field} must use YYYY-MM-DD format or be null.` });
       patch[field] = value;
     }
-    for (const field of ["start_date", "end_date", "cancellation_deadline"]) {
-      if (input[field] === void 0) continue;
-      if (input[field] !== null && !isValidShowDate(input[field])) {
-        return res.status(400).json({ error: `${field} must use YYYY-MM-DD format or be null.` });
+    if (input.booking_platform !== void 0 || input.cancellation_provider !== void 0) {
+      const raw = input.booking_platform ?? input.cancellation_provider;
+      if (raw !== null && raw !== "" && !["TBO", "Travellanda"].includes(String(raw))) {
+        return res.status(400).json({ error: "booking_platform must be TBO, Travellanda, or null." });
       }
-      patch[field] = input[field];
-    }
-    if (input.cancellation_provider !== void 0) {
-      if (input.cancellation_provider !== null && !["TBO", "Travellanda"].includes(String(input.cancellation_provider))) {
-        return res.status(400).json({ error: "cancellation_provider must be TBO, Travellanda, or null." });
-      }
-      patch.cancellation_provider = input.cancellation_provider;
+      patch.booking_platform = raw || null;
     }
     if (input.signnow_link !== void 0) {
-      if (input.signnow_link !== null && !isHttpUrl(input.signnow_link)) {
+      if (input.signnow_link !== null && input.signnow_link !== "" && !isHttpUrl(input.signnow_link)) {
         return res.status(400).json({ error: "signnow_link must be an HTTP or HTTPS URL or null." });
       }
-      patch.signnow_link = input.signnow_link;
+      patch.signnow_link = input.signnow_link || null;
     }
     if (input.pricing_status !== void 0) {
       if (!["pending_pricing", "priced"].includes(String(input.pricing_status))) {
@@ -3703,17 +3853,16 @@ async function startServer() {
       }
       patch.pricing_status = input.pricing_status;
     }
-    if (input.mailshake_status !== void 0) {
-      if (typeof input.mailshake_status !== "string" || input.mailshake_status.length > 80) {
-        return res.status(400).json({ error: "mailshake_status must be a short text value." });
+    const suppliedOffers = input.hotel_offers ?? input.hotel_options;
+    if (suppliedOffers !== void 0) {
+      if (!Array.isArray(suppliedOffers) || suppliedOffers.length > 100 || suppliedOffers.some((offer) => !offer || typeof offer !== "object" || Array.isArray(offer))) {
+        return res.status(400).json({ error: "hotel_offers must be an array of hotel objects." });
       }
-      patch.mailshake_status = input.mailshake_status;
-    }
-    for (const field of ["exclusive_rate", "regular_rate", "con_rate", "tbo_rate"]) {
-      if (input[field] === void 0) continue;
-      const value = moneyValue(input[field]);
-      if (input[field] !== null && value === null) return res.status(400).json({ error: `${field} must be a non-negative number or null.` });
-      patch[field] = value;
+      patch.hotel_offers = suppliedOffers;
+    } else {
+      const { offer, error: error2 } = legacyHotelOfferFromInput(input);
+      if (error2) return res.status(400).json({ error: error2 });
+      if (offer) patch.hotel_offers = [offer];
     }
     if (input.nights !== void 0) {
       const nights = input.nights === null ? null : Number(input.nights);
@@ -3722,14 +3871,24 @@ async function startServer() {
       }
       patch.nights = nights;
     }
+    if (input.leads_count !== void 0) {
+      const leadsCount = input.leads_count === null ? null : Number(input.leads_count);
+      if (leadsCount === null || !Number.isInteger(leadsCount) || leadsCount < 0) {
+        return res.status(400).json({ error: "leads_count must be a non-negative integer." });
+      }
+      patch.leads_count = leadsCount;
+    }
     if (Object.keys(patch).length === 0) return res.status(400).json({ error: "Provide at least one supported field to update." });
     const id = typeof req.params.id === "string" ? req.params.id : "";
     if (!id || id.length > 100) return res.status(400).json({ error: "Invalid show id." });
     patch.updated_at = (/* @__PURE__ */ new Date()).toISOString();
-    const { data, error } = await officeSupabase.from("show_operations").update(patch).eq("id", id).select("*").maybeSingle();
+    const { data, error } = await officeSupabase.from("show_operations").update(patch).eq("show_key", id).select(SHOW_OPERATIONS_COLUMNS).maybeSingle();
     if (error) {
-      console.error("[Show Operations] Update failed:", error.message);
-      return res.status(500).json({ error: "Unable to update the show." });
+      const databaseError = showDatabaseError("Update", error);
+      return res.status(500).json({
+        error: showDatabaseResponseError("Unable to update the show.", databaseError.diagnostic),
+        diagnostic: databaseError.diagnostic
+      });
     }
     if (!data) return res.status(404).json({ error: "Show not found." });
     return res.json({ show: enrichShowRow(data) });
@@ -3737,14 +3896,17 @@ async function startServer() {
   app.delete("/api/office/shows/:id", requireOfficeAccess, async (req, res) => {
     res.set("Cache-Control", "no-store");
     if (!officeSupabase) {
-      return res.status(503).json({ error: "Server-side Supabase service role key is required." });
+      return res.status(503).json({ error: "Supabase service configuration is missing on server." });
     }
     const id = typeof req.params.id === "string" ? req.params.id : "";
     if (!id || id.length > 100) return res.status(400).json({ error: "Invalid show id." });
-    const { data, error } = await officeSupabase.from("show_operations").delete().eq("id", id).select("id").maybeSingle();
+    const { data, error } = await officeSupabase.from("show_operations").delete().eq("show_key", id).select("show_key").maybeSingle();
     if (error) {
-      console.error("[Show Operations] Delete failed:", error.message);
-      return res.status(500).json({ error: "Unable to delete the show." });
+      const databaseError = showDatabaseError("Delete", error);
+      return res.status(500).json({
+        error: showDatabaseResponseError("Unable to delete the show.", databaseError.diagnostic),
+        diagnostic: databaseError.diagnostic
+      });
     }
     if (!data) return res.status(404).json({ error: "Show not found." });
     return res.status(204).end();
