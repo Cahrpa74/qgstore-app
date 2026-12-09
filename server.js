@@ -377,7 +377,7 @@ function decodeMimePartsText(content, encoding) {
 function quoteImap(value) {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
-async function fetchImapMessages(host, port, username, password) {
+async function fetchImapMessages(host, port, username, password, preferredSentMailbox) {
   let pending = Buffer.alloc(0);
   let socketFailure = null;
   const dataWaiters = [];
@@ -438,33 +438,45 @@ async function fetchImapMessages(host, port, username, password) {
   try {
     await readGreeting();
     await command(`LOGIN ${quoteImap(username)} ${quoteImap(password)}`);
-    await command("SELECT INBOX");
-    const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1e3).toLocaleDateString("en-GB", { timeZone: "UTC", day: "2-digit", month: "short", year: "numeric" }).replace(/ /g, "-");
-    const search = (await command(`SEARCH SINCE ${since}`)).toString("latin1");
-    const ids = (search.match(/\* SEARCH([^\r\n]*)/)?.[1] || "").trim().split(/\s+/).filter(Boolean).slice(-20);
-    if (!ids.length) return [];
-    const response = await command(`FETCH ${ids.join(",")} (BODY.PEEK[])`);
-    const responseLatin1 = response.toString("latin1");
-    const attachments = [];
-    const literalMarker = /\{(\d+)\}\r\n/g;
-    let marker;
-    while (marker = literalMarker.exec(responseLatin1)) {
-      const start = marker.index + marker[0].length;
-      const length = Number(marker[1]);
-      if (!Number.isSafeInteger(length) || length < 0 || start + length > response.length) continue;
-      const source = response.subarray(start, start + length).toString("utf8");
-      const [rawHeaders] = splitHeaderBody(source);
-      const headers = readHeaders(rawHeaders);
-      const parsed = parseMimeParts(source);
-      const receivedAt = headers.date ? Date.parse(headers.date) : NaN;
-      attachments.push({
-        subject: decodeMimeHeader(headers.subject || "(no subject)"),
-        body: parsed.body.slice(0, 3e4),
-        received_at: Number.isFinite(receivedAt) ? new Date(receivedAt).toISOString() : (/* @__PURE__ */ new Date()).toISOString(),
-        attachments: parsed.attachments
-      });
+    const listResponse = (await command('LIST "" "*"')).toString("latin1");
+    const mailboxes = listResponse.split(/\r?\n/).flatMap((line) => {
+      const match = line.match(/^\* LIST \(([^)]*)\)\s+(?:NIL|"[^"]*"|\S+)\s+("(?:[^"\\]|\\.)*"|.+)$/i);
+      if (!match) return [];
+      const mailbox = match[2].replace(/^"/, "").replace(/"$/, "").replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+      return [{ attributes: match[1], mailbox }];
+    });
+    const sentMailbox = mailboxes.find(({ attributes }) => /\\Sent\b/i.test(attributes))?.mailbox || mailboxes.find(({ mailbox }) => /(?:^|[\\/ ])sent(?: items| mail)?$/i.test(mailbox))?.mailbox || preferredSentMailbox;
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1e3).toLocaleDateString("en-GB", { timeZone: "UTC", day: "2-digit", month: "short", year: "numeric" }).replace(/ /g, "-");
+    const messages = [];
+    for (const mailbox of [.../* @__PURE__ */ new Set(["INBOX", sentMailbox])]) {
+      await command(`SELECT ${quoteImap(mailbox)}`);
+      const search = (await command(`SEARCH SINCE ${since}`)).toString("latin1");
+      const ids = (search.match(/\* SEARCH([^\r\n]*)/)?.[1] || "").trim().split(/\s+/).filter(Boolean);
+      for (let offset = 0; offset < ids.length; offset += 50) {
+        const batch = ids.slice(offset, offset + 50);
+        const response = await command(`FETCH ${batch.join(",")} (BODY.PEEK[])`);
+        const responseLatin1 = response.toString("latin1");
+        const literalMarker = /\{(\d+)\}\r\n/g;
+        let marker;
+        while (marker = literalMarker.exec(responseLatin1)) {
+          const start = marker.index + marker[0].length;
+          const length = Number(marker[1]);
+          if (!Number.isSafeInteger(length) || length < 0 || start + length > response.length) continue;
+          const source = response.subarray(start, start + length).toString("utf8");
+          const [rawHeaders] = splitHeaderBody(source);
+          const headers = readHeaders(rawHeaders);
+          const parsed = parseMimeParts(source);
+          const receivedAt = headers.date ? Date.parse(headers.date) : NaN;
+          messages.push({
+            subject: decodeMimeHeader(headers.subject || "(no subject)"),
+            body: parsed.body.slice(0, 3e4),
+            received_at: Number.isFinite(receivedAt) ? new Date(receivedAt).toISOString() : (/* @__PURE__ */ new Date()).toISOString(),
+            attachments: parsed.attachments
+          });
+        }
+      }
     }
-    return attachments;
+    return messages;
   } finally {
     try {
       await command("LOGOUT");
@@ -549,7 +561,8 @@ async function fetchGmailMessages() {
       process.env.GMAIL_IMAP_HOST || "",
       Number(process.env.GMAIL_IMAP_PORT) || 993,
       process.env.GMAIL_IMAP_USER || "",
-      process.env.GMAIL_IMAP_PASS || ""
+      process.env.GMAIL_IMAP_PASS || "",
+      "[Gmail]/Sent Mail"
     );
   }
   return [];
@@ -607,7 +620,8 @@ async function fetchOutlookMessages() {
       process.env.OUTLOOK_IMAP_HOST || "",
       Number(process.env.OUTLOOK_IMAP_PORT) || 993,
       process.env.OUTLOOK_IMAP_USER || "",
-      process.env.OUTLOOK_IMAP_PASS || ""
+      process.env.OUTLOOK_IMAP_PASS || "",
+      "Sent Items"
     );
   }
   return [];
@@ -1040,7 +1054,7 @@ var ShowDatabaseError = class extends Error {
 };
 function redactShowDiagnostic(value) {
   if (typeof value !== "string" || !value) return null;
-  let text = value.replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]").replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}\b/g, "[redacted token]").replace(/\b(?:sk|pk|sb)_[A-Za-z0-9_-]{16,}\b/gi, "[redacted key]").replace(/\b(password|passwd|token|api[_-]?key|secret)\s*[:=]\s*[^,\s;]+/gi, "$1=[redacted]").replace(/(postgres(?:ql)?:\/\/)[^/@:\s]+:[^/@\s]+@/gi, "$1[redacted]@");
+  let text = value.replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]").replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}\b/g, "[redacted token]").replace(/\b(?:sk|pk|sb)_[A-Za-z0-9_-]{16,}\b/gi, "[redacted key]").replace(/\b(password|passwd|token|api[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|authorization|key|secret)\b["']?\s*[:=]\s*["']?[^,\s;&"']+/gi, "$1=[redacted]").replace(/(postgres(?:ql)?:\/\/)[^/@:\s]+:[^/@\s]+@/gi, "$1[redacted]@");
   for (const [name, secret] of Object.entries(process.env)) {
     if (secret && secret.length >= 8 && /(?:KEY|SECRET|TOKEN|PASSWORD|PASS|DATABASE_URL|SERVICE_ROLE)$/i.test(name)) {
       text = text.split(secret).join("[redacted]");
@@ -1144,7 +1158,7 @@ function enrichShowRow(row) {
   };
 }
 function normalizeShowName(value) {
-  return value.toLocaleLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 function extractShowEmailDetails(text) {
   const get = (labels) => {
@@ -3790,7 +3804,7 @@ async function startServer() {
           }
           const hasReply = replies.some((reply) => {
             const replyCampaignId = String(reply.campaignID ?? reply.campaignId ?? "");
-            return replyCampaignId === campaignId || replyCampaignId === "" && normalizeShowName(JSON.stringify(reply)).includes(normalizeShowName(String(show.show_name || "")));
+            return replyCampaignId.toLowerCase() === campaignId.toLowerCase() || replyCampaignId === "" && normalizeShowName(JSON.stringify(reply)).includes(normalizeShowName(String(show.show_name || "")));
           });
           const paused = campaign.isPaused === true || campaign.paused === true;
           const update = {
@@ -3845,7 +3859,23 @@ async function startServer() {
         summary.signnow = { configured: true, error: safeIntegrationError(error) };
       }
     }
-    return res.json({ sources: summary, synced_at: (/* @__PURE__ */ new Date()).toISOString() });
+    const sourceNames = {
+      gmail: "Gmail",
+      outlook: "Outlook",
+      mailshake: "Mailshake",
+      signnow: "SignNow"
+    };
+    const warnings = Object.entries(summary).flatMap(([source, result]) => {
+      const reasons = [
+        ...typeof result.error === "string" ? [result.error] : [],
+        ...Array.isArray(result.errors) ? result.errors.filter((reason) => typeof reason === "string") : []
+      ];
+      return reasons.map((reason) => ({
+        source: sourceNames[source] || source,
+        reason: redactShowDiagnostic(reason) || "Integration request failed."
+      }));
+    });
+    return res.json({ sources: summary, warnings, synced_at: (/* @__PURE__ */ new Date()).toISOString() });
   });
   app.post("/api/office/shows", requireOfficeAccess, async (req, res) => {
     res.set("Cache-Control", "no-store");

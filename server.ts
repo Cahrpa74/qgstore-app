@@ -524,7 +524,7 @@ function redactShowDiagnostic(value: unknown): string | null {
     .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [redacted]')
     .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}\b/g, '[redacted token]')
     .replace(/\b(?:sk|pk|sb)_[A-Za-z0-9_-]{16,}\b/gi, '[redacted key]')
-    .replace(/\b(password|passwd|token|api[_-]?key|secret)\s*[:=]\s*[^,\s;]+/gi, '$1=[redacted]')
+    .replace(/\b(password|passwd|token|api[_-]?key|client[_-]?secret|access[_-]?token|refresh[_-]?token|authorization|key|secret)\b["']?\s*[:=]\s*["']?[^,\s;&"']+/gi, '$1=[redacted]')
     .replace(/(postgres(?:ql)?:\/\/)[^/@:\s]+:[^/@\s]+@/gi, '$1[redacted]@');
   for (const [name, secret] of Object.entries(process.env)) {
     if (secret && secret.length >= 8 && /(?:KEY|SECRET|TOKEN|PASSWORD|PASS|DATABASE_URL|SERVICE_ROLE)$/i.test(name)) {
@@ -653,7 +653,7 @@ function enrichShowRow(row: OfficeShowRow): OfficeShowRow {
 }
 
 function normalizeShowName(value: string): string {
-  return value.toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
 function extractShowEmailDetails(text: string): OfficeShowRow {
@@ -4154,7 +4154,7 @@ async function startServer() {
           }
           const hasReply = replies.some((reply) => {
             const replyCampaignId = String(reply.campaignID ?? reply.campaignId ?? '');
-            return replyCampaignId === campaignId ||
+            return replyCampaignId.toLowerCase() === campaignId.toLowerCase() ||
               (replyCampaignId === '' && normalizeShowName(JSON.stringify(reply)).includes(normalizeShowName(String(show.show_name || ''))));
           });
           const paused = campaign.isPaused === true || campaign.paused === true;
@@ -4220,7 +4220,23 @@ async function startServer() {
       }
     }
 
-    return res.json({ sources: summary, synced_at: new Date().toISOString() });
+    const sourceNames: Record<string, string> = {
+      gmail: 'Gmail',
+      outlook: 'Outlook',
+      mailshake: 'Mailshake',
+      signnow: 'SignNow',
+    };
+    const warnings = Object.entries(summary).flatMap(([source, result]) => {
+      const reasons = [
+        ...(typeof result.error === 'string' ? [result.error] : []),
+        ...(Array.isArray(result.errors) ? result.errors.filter((reason): reason is string => typeof reason === 'string') : []),
+      ];
+      return reasons.map((reason) => ({
+        source: sourceNames[source] || source,
+        reason: redactShowDiagnostic(reason) || 'Integration request failed.',
+      }));
+    });
+    return res.json({ sources: summary, warnings, synced_at: new Date().toISOString() });
   });
 
   app.post('/api/office/shows', requireOfficeAccess, async (req, res) => {

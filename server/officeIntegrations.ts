@@ -149,7 +149,13 @@ function quoteImap(value: string): string {
   return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
-async function fetchImapMessages(host: string, port: number, username: string, password: string): Promise<OfficeEmailMessage[]> {
+async function fetchImapMessages(
+  host: string,
+  port: number,
+  username: string,
+  password: string,
+  preferredSentMailbox: string,
+): Promise<OfficeEmailMessage[]> {
   let pending = Buffer.alloc(0);
   let socketFailure: Error | null = null;
   const dataWaiters: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
@@ -214,35 +220,49 @@ async function fetchImapMessages(host: string, port: number, username: string, p
   try {
     await readGreeting();
     await command(`LOGIN ${quoteImap(username)} ${quoteImap(password)}`);
-    await command('SELECT INBOX');
-    const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)
+    const listResponse = (await command('LIST "" "*"')).toString('latin1');
+    const mailboxes = listResponse.split(/\r?\n/).flatMap((line) => {
+      const match = line.match(/^\* LIST \(([^)]*)\)\s+(?:NIL|"[^"]*"|\S+)\s+("(?:[^"\\]|\\.)*"|.+)$/i);
+      if (!match) return [];
+      const mailbox = match[2].replace(/^"/, '').replace(/"$/, '').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+      return [{ attributes: match[1], mailbox }];
+    });
+    const sentMailbox = mailboxes.find(({ attributes }) => /\\Sent\b/i.test(attributes))?.mailbox ||
+      mailboxes.find(({ mailbox }) => /(?:^|[\\/ ])sent(?: items| mail)?$/i.test(mailbox))?.mailbox ||
+      preferredSentMailbox;
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
       .toLocaleDateString('en-GB', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' })
       .replace(/ /g, '-');
-    const search = (await command(`SEARCH SINCE ${since}`)).toString('latin1');
-    const ids = (search.match(/\* SEARCH([^\r\n]*)/)?.[1] || '').trim().split(/\s+/).filter(Boolean).slice(-20);
-    if (!ids.length) return [];
-    const response = await command(`FETCH ${ids.join(',')} (BODY.PEEK[])`);
-    const responseLatin1 = response.toString('latin1');
-    const attachments: OfficeEmailMessage[] = [];
-    const literalMarker = /\{(\d+)\}\r\n/g;
-    let marker: RegExpExecArray | null;
-    while ((marker = literalMarker.exec(responseLatin1))) {
-      const start = marker.index + marker[0].length;
-      const length = Number(marker[1]);
-      if (!Number.isSafeInteger(length) || length < 0 || start + length > response.length) continue;
-      const source = response.subarray(start, start + length).toString('utf8');
-      const [rawHeaders] = splitHeaderBody(source);
-      const headers = readHeaders(rawHeaders);
-      const parsed = parseMimeParts(source);
-      const receivedAt = headers.date ? Date.parse(headers.date) : NaN;
-      attachments.push({
-        subject: decodeMimeHeader(headers.subject || '(no subject)'),
-        body: parsed.body.slice(0, 30_000),
-        received_at: Number.isFinite(receivedAt) ? new Date(receivedAt).toISOString() : new Date().toISOString(),
-        attachments: parsed.attachments,
-      });
+    const messages: OfficeEmailMessage[] = [];
+    for (const mailbox of [...new Set(['INBOX', sentMailbox])]) {
+      await command(`SELECT ${quoteImap(mailbox)}`);
+      const search = (await command(`SEARCH SINCE ${since}`)).toString('latin1');
+      const ids = (search.match(/\* SEARCH([^\r\n]*)/)?.[1] || '').trim().split(/\s+/).filter(Boolean);
+      for (let offset = 0; offset < ids.length; offset += 50) {
+        const batch = ids.slice(offset, offset + 50);
+        const response = await command(`FETCH ${batch.join(',')} (BODY.PEEK[])`);
+        const responseLatin1 = response.toString('latin1');
+        const literalMarker = /\{(\d+)\}\r\n/g;
+        let marker: RegExpExecArray | null;
+        while ((marker = literalMarker.exec(responseLatin1))) {
+          const start = marker.index + marker[0].length;
+          const length = Number(marker[1]);
+          if (!Number.isSafeInteger(length) || length < 0 || start + length > response.length) continue;
+          const source = response.subarray(start, start + length).toString('utf8');
+          const [rawHeaders] = splitHeaderBody(source);
+          const headers = readHeaders(rawHeaders);
+          const parsed = parseMimeParts(source);
+          const receivedAt = headers.date ? Date.parse(headers.date) : NaN;
+          messages.push({
+            subject: decodeMimeHeader(headers.subject || '(no subject)'),
+            body: parsed.body.slice(0, 30_000),
+            received_at: Number.isFinite(receivedAt) ? new Date(receivedAt).toISOString() : new Date().toISOString(),
+            attachments: parsed.attachments,
+          });
+        }
+      }
     }
-    return attachments;
+    return messages;
   } finally {
     try {
       await command('LOGOUT');
@@ -338,6 +358,7 @@ export async function fetchGmailMessages(): Promise<OfficeEmailMessage[]> {
       Number(process.env.GMAIL_IMAP_PORT) || 993,
       process.env.GMAIL_IMAP_USER || '',
       process.env.GMAIL_IMAP_PASS || '',
+      '[Gmail]/Sent Mail',
     );
   }
   return [];
@@ -402,6 +423,7 @@ export async function fetchOutlookMessages(): Promise<OfficeEmailMessage[]> {
       Number(process.env.OUTLOOK_IMAP_PORT) || 993,
       process.env.OUTLOOK_IMAP_USER || '',
       process.env.OUTLOOK_IMAP_PASS || '',
+      'Sent Items',
     );
   }
   return [];

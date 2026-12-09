@@ -76,6 +76,11 @@ interface OfficeIntegrationFlags {
   signnow: boolean;
 }
 
+interface OfficeSyncWarning {
+  source: string;
+  reason: string;
+}
+
 type ShowFilter = 'all' | 'unworked' | 'alarm' | 'cancellation' | 'mailshake';
 
 const SCENE_WIDTH = 1600;
@@ -649,6 +654,7 @@ export default function DigitalOffice() {
   const [showLoading, setShowLoading] = useState(false);
   const [showSyncing, setShowSyncing] = useState(false);
   const [showNotice, setShowNotice] = useState('');
+  const [showSyncWarnings, setShowSyncWarnings] = useState<OfficeSyncWarning[]>([]);
   const [showError, setShowError] = useState('');
   const [quickShowName, setQuickShowName] = useState('');
   const [quickShowVenue, setQuickShowVenue] = useState('');
@@ -1182,6 +1188,7 @@ export default function DigitalOffice() {
   const handleShowSync = async () => {
     setShowSyncing(true);
     setShowNotice('');
+    setShowSyncWarnings([]);
     setShowError('');
     try {
       const response = await fetch('/api/office/shows/sync', {
@@ -1197,10 +1204,16 @@ export default function DigitalOffice() {
       if (!response.ok) throw new Error(payload.error || `Sync failed (${response.status})`);
       const sources = Object.values(payload.sources || {}) as Array<Record<string, unknown>>;
       const updated = sources.reduce((total, source) => total + Number(source.updated || source.matched || 0), 0);
-      const errors = sources.filter((source) => source.error || (Array.isArray(source.errors) && source.errors.length));
+      const warnings = Array.isArray(payload.warnings)
+        ? payload.warnings.filter((warning): warning is OfficeSyncWarning =>
+          Boolean(warning) && typeof warning === 'object' &&
+          typeof warning.source === 'string' && typeof warning.reason === 'string')
+          .map(({ source, reason }) => ({ source: source.slice(0, 80), reason: reason.slice(0, 500) }))
+        : [];
+      setShowSyncWarnings(warnings);
       const refreshed = await refreshOfficeShows();
       if (refreshed) {
-        setShowNotice(`Source sync finished · ${updated} show updates${errors.length ? ` · ${errors.length} source warning${errors.length === 1 ? '' : 's'}` : ''}.`);
+        setShowNotice(`Source sync finished · ${updated} show updates${warnings.length ? ` · ${warnings.length} warning${warnings.length === 1 ? '' : 's'}` : ''}.`);
       }
     } catch (error) {
       setShowError(error instanceof Error ? error.message : 'Unable to sync show sources.');
@@ -1438,7 +1451,7 @@ export default function DigitalOffice() {
   return (
     <section className="digital-office space-y-5">
       <header className="office-heading">
-        <div>
+        <div style={{ flex: 1 }}>
           <div className="office-kicker"><span /> LIVE AGENT FLOOR · QG SYSTEMS</div>
           <h2>Digital <em>Office</em></h2>
           <p>Six specialists, one shared workspace. Watch the operation unfold.</p>
@@ -1867,11 +1880,16 @@ export default function DigitalOffice() {
           </div>
         </form>
 
-        {(showNotice || showError) && (
+        {(showNotice || showError || showSyncWarnings.length > 0) && (
           <div className={`office-radar-notice${showError ? ' is-error' : ''}`} role={showError ? 'alert' : 'status'}>
             {showError ? <AlertTriangle size={13} /> : <Check size={13} />}
-            <span>{showError || showNotice}</span>
-            <button type="button" aria-label="Dismiss message" onClick={() => { setShowError(''); setShowNotice(''); }}><X size={13} /></button>
+            <div>
+              <span>{showError || showNotice}</span>
+              {showSyncWarnings.map((warning, index) => (
+                <div key={`${warning.source}-${index}`}><strong>{warning.source}:</strong> {warning.reason}</div>
+              ))}
+            </div>
+            <button type="button" aria-label="Dismiss message" onClick={() => { setShowError(''); setShowNotice(''); setShowSyncWarnings([]); }}><X size={13} /></button>
           </div>
         )}
 
