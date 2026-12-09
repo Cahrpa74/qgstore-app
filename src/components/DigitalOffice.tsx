@@ -3,7 +3,13 @@ import type { FormEvent } from 'react';
 import { Activity, Check, Coffee, Copy, LockKeyhole, LogOut, Monitor, Radio, RefreshCw, RotateCcw, Send, Sofa, Sprout, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react';
 import './DigitalOffice.css';
 
-type AgentName = 'App Builder' | 'Scraper & API' | 'Security & Deploy' | 'UI & 3D Designer';
+type AgentName =
+  | 'App Builder'
+  | 'Scraper & API'
+  | 'Security & Deploy'
+  | 'UI & 3D Designer'
+  | 'AI Architect & Scout'
+  | 'Booking & Ops Agent';
 type AgentStatus = 'idle' | 'working' | 'error' | 'done';
 type CameraPreset = 'overview' | 'desks' | 'lounge';
 
@@ -23,12 +29,19 @@ interface ActivityItem {
   kind: 'order' | 'status';
 }
 
-const SCENE_WIDTH = 1120;
+const SCENE_WIDTH = 1600;
 const SCENE_HEIGHT = 560;
 const DigitalOffice3D = lazy(() => import('./DigitalOffice3D'));
-const DESK_XS = [165, 428, 692, 955];
-const LOUNGE_XS = [230, 435, 660, 900];
-const AGENT_NAMES: AgentName[] = ['App Builder', 'Scraper & API', 'Security & Deploy', 'UI & 3D Designer'];
+const DESK_XS = [165, 419, 673, 927, 1181, 1435];
+const LOUNGE_XS = [160, 416, 672, 928, 1184, 1440];
+const AGENT_NAMES: AgentName[] = [
+  'App Builder',
+  'Scraper & API',
+  'Security & Deploy',
+  'UI & 3D Designer',
+  'AI Architect & Scout',
+  'Booking & Ops Agent',
+];
 const INITIAL_AGENTS: AgentState[] = AGENT_NAMES.map((agent_name) => ({
   agent_name,
   status: 'idle',
@@ -41,6 +54,8 @@ const AVATARS = [
   { coat: '#58b8a5', trim: '#a3f0d7', hair: '#30304b', skin: '#d99b76', accent: '#5ee4c3' },
   { coat: '#9a82dd', trim: '#c4b5ff', hair: '#452f33', skin: '#e5b496', accent: '#c2a2ff' },
   { coat: '#5489c9', trim: '#a8d7ff', hair: '#26364c', skin: '#e8b494', accent: '#75c5ff' },
+  { coat: '#438564', trim: '#c5e28d', hair: '#382d25', skin: '#c98567', accent: '#9bdd84' },
+  { coat: '#bd7045', trim: '#f0c879', hair: '#342934', skin: '#e4ad85', accent: '#ffb46f' },
 ];
 
 const STATUS_COLORS: Record<AgentStatus, string> = {
@@ -55,6 +70,8 @@ const AGENT_ROLES: Record<AgentName, string> = {
   'Scraper & API': 'trade-show directory researcher',
   'Security & Deploy': 'security and deployment specialist',
   'UI & 3D Designer': 'interface and 3D designer',
+  'AI Architect & Scout': 'AI ecosystem architect and scout',
+  'Booking & Ops Agent': 'trade-show booking and operations specialist',
 };
 
 const VOICE_PROFILES: Record<AgentName, { pitch: number; rate: number }> = {
@@ -62,6 +79,8 @@ const VOICE_PROFILES: Record<AgentName, { pitch: number; rate: number }> = {
   'Scraper & API': { pitch: 0.94, rate: 1.12 },
   'Security & Deploy': { pitch: 0.78, rate: 0.92 },
   'UI & 3D Designer': { pitch: 1.24, rate: 1.06 },
+  'AI Architect & Scout': { pitch: 1.16, rate: 0.98 },
+  'Booking & Ops Agent': { pitch: 0.88, rate: 1.14 },
 };
 
 const ORDER_PRESETS: Record<AgentName, Array<{ label: string; order: string }>> = {
@@ -85,6 +104,16 @@ const ORDER_PRESETS: Record<AgentName, Array<{ label: string; order: string }>> 
     { label: 'Design scene', order: 'Improve the relevant 3D scene with procedural geometry, disciplined lazy loading, and a graceful rendering fallback.' },
     { label: 'Review UX', order: 'Review the relevant user flow for usability and accessibility, then implement the most focused improvement.' },
   ],
+  'AI Architect & Scout': [
+    { label: 'Audit agents', order: 'Review .github/agents/*.md and the agent_status registry. Recommend focused workflow or prompt improvements, but do not modify any other agent profile without user approval.' },
+    { label: 'Scout AI tools', order: 'Research practical AI tools, APIs, or integrations that fit the current project stack and constraints. Return source-backed recommendations before making changes.' },
+    { label: 'Refine workflow', order: "Identify one measurable agent workflow improvement and present the proposed change for user approval before editing another agent's instructions." },
+  ],
+  'Booking & Ops Agent': [
+    { label: 'Unworked shows', order: 'Review the supplied Gmail show threads, identify unworked trade shows, and prepare a prioritized booking checklist. Do not send messages.' },
+    { label: 'Compare hotels', order: 'Compare the supplied Con and TBO hotel pricing sheets, including price, terms, and TBO/Travellanda free-cancellation deadlines. Cite the source rows and do not book.' },
+    { label: 'Draft outreach', order: 'Prepare a Mailshake follow-up or SignNow booking-template draft for review. Do not send, sign, or submit anything without explicit user approval.' },
+  ],
 };
 
 const AGENT_BADGES: Record<AgentName, string> = {
@@ -92,6 +121,8 @@ const AGENT_BADGES: Record<AgentName, string> = {
   'Scraper & API': 'DATA',
   'Security & Deploy': 'SEC',
   'UI & 3D Designer': '3D',
+  'AI Architect & Scout': 'AI',
+  'Booking & Ops Agent': 'OPS',
 };
 
 function formatFreshness(updatedAt: string, now: number) {
@@ -200,7 +231,7 @@ function drawScene(ctx: CanvasRenderingContext2D, agents: AgentState[], position
   ctx.strokeStyle = 'rgba(106, 154, 153, 0.14)';
   ctx.setLineDash([6, 8]);
   ctx.lineWidth = 1;
-  ctx.strokeRect(46, 74, 1028, 460);
+  ctx.strokeRect(46, 74, 1508, 460);
   ctx.setLineDash([]);
 
   agents.forEach((agent, index) => {
@@ -284,62 +315,62 @@ function drawScene(ctx: CanvasRenderingContext2D, agents: AgentState[], position
   });
 
   ctx.fillStyle = 'rgba(16, 33, 37, 0.78)';
-  roundedRect(ctx, 71, 349, 978, 156, 15);
+  roundedRect(ctx, 60, 349, 1480, 156, 15);
   ctx.fill();
   ctx.strokeStyle = 'rgba(92, 195, 165, 0.28)';
   ctx.lineWidth = 1;
-  roundedRect(ctx, 71, 349, 978, 156, 15);
+  roundedRect(ctx, 60, 349, 1480, 156, 15);
   ctx.stroke();
   ctx.fillStyle = '#7edbc0';
   ctx.font = 'bold 10px monospace';
-  ctx.fillText('RESET LOUNGE', 94, 373);
+  ctx.fillText('RESET LOUNGE', 82, 373);
 
   ctx.fillStyle = '#33464c';
-  roundedRect(ctx, 298, 396, 231, 53, 8);
+  roundedRect(ctx, 650, 396, 300, 53, 8);
   ctx.fill();
   ctx.fillStyle = '#50646a';
-  roundedRect(ctx, 309, 382, 208, 32, 9);
+  roundedRect(ctx, 667, 382, 266, 32, 9);
   ctx.fill();
   ctx.fillStyle = '#182a30';
-  ctx.fillRect(310, 438, 9, 14);
-  ctx.fillRect(506, 438, 9, 14);
+  ctx.fillRect(670, 438, 9, 14);
+  ctx.fillRect(921, 438, 9, 14);
   ctx.fillStyle = '#809092';
-  ctx.fillRect(324, 427, 16, 4);
-  ctx.fillRect(491, 427, 16, 4);
+  ctx.fillRect(688, 427, 16, 4);
+  ctx.fillRect(895, 427, 16, 4);
   ctx.fillStyle = '#9dd7b3';
-  ctx.fillRect(339, 392, 4, 4);
-  ctx.fillRect(477, 392, 4, 4);
+  ctx.fillRect(701, 392, 4, 4);
+  ctx.fillRect(895, 392, 4, 4);
 
   ctx.fillStyle = '#26363d';
-  roundedRect(ctx, 797, 383, 87, 94, 8);
+  roundedRect(ctx, 1270, 383, 87, 94, 8);
   ctx.fill();
   ctx.fillStyle = '#718287';
-  roundedRect(ctx, 806, 374, 68, 34, 6);
+  roundedRect(ctx, 1279, 374, 68, 34, 6);
   ctx.fill();
   ctx.fillStyle = '#182328';
-  ctx.fillRect(814, 379, 52, 22);
+  ctx.fillRect(1287, 379, 52, 22);
   ctx.fillStyle = '#75d9ba';
-  ctx.fillRect(827, 384, 25, 4);
-  ctx.fillRect(822, 398, 36, 5);
+  ctx.fillRect(1300, 384, 25, 4);
+  ctx.fillRect(1295, 398, 36, 5);
   ctx.fillStyle = '#d2ad71';
-  ctx.fillRect(830, 420, 20, 21);
+  ctx.fillRect(1303, 420, 20, 21);
   ctx.fillStyle = '#f1d49b';
-  ctx.fillRect(833, 423, 14, 14);
+  ctx.fillRect(1306, 423, 14, 14);
   ctx.fillStyle = '#42616a';
-  ctx.fillRect(820, 442, 41, 5);
+  ctx.fillRect(1293, 442, 41, 5);
 
-  drawPlant(ctx, 162, 438, 1.15);
-  drawPlant(ctx, 963, 429, 1.35);
-  drawPlant(ctx, 1010, 471, 0.78);
+  drawPlant(ctx, 112, 438, 1.15);
+  drawPlant(ctx, 1490, 429, 1.35);
+  drawPlant(ctx, 1532, 471, 0.78);
 
   ctx.fillStyle = '#8fa6a7';
   ctx.font = '9px monospace';
-  ctx.fillText('COFFEE / HYDRATE', 799, 495);
-  ctx.fillText('RECHARGE', 377, 473);
+  ctx.fillText('COFFEE / HYDRATE', 1268, 495);
+  ctx.fillText('RECHARGE', 770, 473);
   ctx.fillStyle = '#53676c';
-  ctx.fillRect(576, 384, 2, 95);
+  ctx.fillRect(1082, 384, 2, 95);
   ctx.fillStyle = '#aac8ba';
-  ctx.fillRect(571, 379, 12, 4);
+  ctx.fillRect(1077, 379, 12, 4);
 
   agents.forEach((agent, index) => {
     const current = positions.get(agent.agent_name) || { x: LOUNGE_XS[index], y: 430 };
@@ -899,7 +930,7 @@ export default function DigitalOffice() {
         <div>
           <div className="office-kicker"><span /> LIVE AGENT FLOOR · QG SYSTEMS</div>
           <h2>Digital <em>Office</em></h2>
-          <p>Four minds, one shared workspace. Watch the operation unfold.</p>
+          <p>Six specialists, one shared workspace. Watch the operation unfold.</p>
         </div>
         <div className="office-header-actions">
           <div className="office-live-state">
@@ -976,7 +1007,7 @@ export default function DigitalOffice() {
             <canvas
               ref={canvasRef}
               className="office-canvas"
-              aria-label="Animated pixel-art office showing four agents at their desks or in the lounge"
+              aria-label="Animated pixel-art office showing six agents at their desks or in the lounge"
             />
           ) : (
             <Suspense fallback={<div className="office-3d-loading" role="status">LOADING 3D FLOOR…</div>}>

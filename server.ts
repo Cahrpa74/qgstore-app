@@ -3294,7 +3294,14 @@ async function startServer() {
       return res.status(401).json({ error: 'Unauthorized.' });
     }
 
-    const allowedAgents = ['App Builder', 'Scraper & API', 'Security & Deploy', 'UI & 3D Designer'];
+    const allowedAgents = [
+      'App Builder',
+      'Scraper & API',
+      'Security & Deploy',
+      'UI & 3D Designer',
+      'AI Architect & Scout',
+      'Booking & Ops Agent',
+    ];
     const allowedStatuses = ['idle', 'working', 'error', 'done'];
     const agentName = typeof req.body?.agent_name === 'string' ? req.body.agent_name.trim() : '';
     const status = typeof req.body?.status === 'string' ? req.body.status : '';

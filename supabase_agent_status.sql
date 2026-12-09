@@ -17,7 +17,9 @@ values
   ('App Builder', 'idle', ''),
   ('Scraper & API', 'idle', ''),
   ('Security & Deploy', 'idle', ''),
-  ('UI & 3D Designer', 'idle', '')
+  ('UI & 3D Designer', 'idle', ''),
+  ('AI Architect & Scout', 'idle', ''),
+  ('Booking & Ops Agent', 'idle', '')
 on conflict (agent_name) do nothing;
 
 do $$

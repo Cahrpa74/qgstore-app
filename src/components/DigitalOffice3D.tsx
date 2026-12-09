@@ -2,7 +2,13 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 
 type AgentStatus = 'idle' | 'working' | 'done' | 'error';
-type AgentName = 'App Builder' | 'Scraper & API' | 'Security & Deploy' | 'UI & 3D Designer';
+type AgentName =
+  | 'App Builder'
+  | 'Scraper & API'
+  | 'Security & Deploy'
+  | 'UI & 3D Designer'
+  | 'AI Architect & Scout'
+  | 'Booking & Ops Agent';
 type CameraPreset = 'overview' | 'desks' | 'lounge';
 
 interface AgentState {
@@ -20,22 +26,29 @@ interface DigitalOffice3DProps {
   onFallback: () => void;
 }
 
-const AGENT_COLORS = ['#c19a50', '#277d75', '#46508f', '#aa263b'];
-const AGENT_SKIN_COLORS = ['#f0bd91', '#d99b76', '#e5b496', '#e8b494'];
-const AGENT_HAIR_COLORS = ['#20232a', '#2a2529', '#24242e', '#352329'];
-const AGENT_BADGES = ['APP', 'DATA', 'SEC', '3D'];
-const AGENT_NAMES = ['App Builder', 'Scraper & API', 'Security & Deploy', 'UI & 3D Designer'];
-const DESK_XS = [-6.6, -2.2, 2.2, 6.6];
-const LOUNGE_XS = [-3.6, -1.2, 1.2, 3.6];
+const AGENT_COLORS = ['#c19a50', '#277d75', '#46508f', '#aa263b', '#438564', '#bd7045'];
+const AGENT_SKIN_COLORS = ['#f0bd91', '#d99b76', '#e5b496', '#e8b494', '#c98567', '#e4ad85'];
+const AGENT_HAIR_COLORS = ['#20232a', '#2a2529', '#24242e', '#352329', '#382d25', '#342934'];
+const AGENT_BADGES = ['APP', 'DATA', 'SEC', '3D', 'SCOUT', 'OPS'];
+const AGENT_NAMES: AgentName[] = [
+  'App Builder',
+  'Scraper & API',
+  'Security & Deploy',
+  'UI & 3D Designer',
+  'AI Architect & Scout',
+  'Booking & Ops Agent',
+];
+const DESK_XS = [-13.25, -7.95, -2.65, 2.65, 7.95, 13.25];
+const LOUNGE_XS = [-10, -6, -2, 2, 6, 10];
 const CAMERA_PRESETS: Record<CameraPreset, {
   azimuth: number;
   polar: number;
   distance: number;
   target: [number, number, number];
 }> = {
-  overview: { azimuth: 0, polar: 0.92, distance: 18, target: [0, 0.4, 0] },
-  desks: { azimuth: 0, polar: 0.78, distance: 15.5, target: [0, 0.4, -1.1] },
-  lounge: { azimuth: 0, polar: 1.04, distance: 13.5, target: [0, 0.4, 1.8] },
+  overview: { azimuth: 0, polar: 0.92, distance: 29, target: [0, 0.4, 0] },
+  desks: { azimuth: 0, polar: 0.78, distance: 26, target: [0, 0.4, -1.1] },
+  lounge: { azimuth: 0, polar: 1.04, distance: 24, target: [0, 0.4, 2.3] },
 };
 
 function makeMaterial(color: THREE.ColorRepresentation, options: THREE.MeshStandardMaterialParameters = {}) {
@@ -547,7 +560,7 @@ function createSculptedPose(
     headset.position.set(0, -0.02, -0.005);
     head.add(headset);
     [-1, 1].forEach((side) => addSphere(head, [side * 0.28, -0.04, 0.05], 0.06, coat));
-  } else {
+  } else if (index === 3) {
     [-1, 1].forEach((side) => {
       addSphere(head, [side * 0.19, 0.13, 0.12], 0.12, hair, [1, 0.75, 0.8]);
     });
@@ -555,6 +568,31 @@ function createSculptedPose(
     accent.position.set(0.2, 0.21, 0.12);
     accent.rotation.x = 0.35;
     head.add(accent);
+  } else if (index === 4) {
+    const scoutBand = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.025, 8, 24), gold);
+    scoutBand.rotation.x = Math.PI / 2;
+    scoutBand.position.y = 0.16;
+    head.add(scoutBand);
+    const scoutLens = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.018, 8, 18), gold);
+    scoutLens.position.set(0.24, 0.025, 0.22);
+    head.add(scoutLens);
+    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.018, 0.18, 8), gold);
+    antenna.position.set(-0.2, 0.27, -0.02);
+    antenna.rotation.z = -0.35;
+    head.add(antenna);
+    addSphere(head, [-0.23, 0.36, -0.02], 0.035, gold);
+  } else {
+    const bookingBand = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.022, 8, 24), gold);
+    bookingBand.rotation.x = Math.PI / 2;
+    bookingBand.position.y = 0.11;
+    head.add(bookingBand);
+    const earpiece = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.13, 10), gold);
+    earpiece.position.set(0.28, -0.04, 0.08);
+    earpiece.rotation.z = Math.PI / 2;
+    head.add(earpiece);
+    const bookingPin = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.016, 8, 16), gold);
+    bookingPin.position.set(0.16, 1.12, 0.28);
+    group.add(bookingPin);
   }
 
   const badge = new THREE.Mesh(
@@ -674,10 +712,6 @@ export default function DigitalOffice3D({
     let hasDragged = false;
     let previousPointer = { x: 0, y: 0 };
     let pointerStart = { x: 0, y: 0 };
-    let azimuth = 0;
-    let polar = 0.92;
-    const cameraTarget = new THREE.Vector3(0, 0.4, 0);
-    let cameraDistance = 18;
     const agentGroups = new Map<string, THREE.Group>();
     const characterRigs = new Map<string, AgentRig>();
     const deskGroups = new Map<string, THREE.Group>();
@@ -694,8 +728,16 @@ export default function DigitalOffice3D({
     const focusTarget = new THREE.Vector3();
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#0b0d13');
-    scene.fog = new THREE.Fog('#0b0d13', 24, 42);
+    scene.fog = new THREE.Fog('#0b0d13', 32, 60);
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 80);
+    const initialPreset = CAMERA_PRESETS[cameraPresetRef.current];
+    let azimuth = initialPreset.azimuth;
+    let polar = initialPreset.polar;
+    const cameraTarget = new THREE.Vector3(...initialPreset.target);
+    let cameraDistance = initialPreset.distance;
+    const fitCameraDistance = (distance: number) => (
+      Math.min(42, Math.max(distance, 23.5 * (2 / camera.aspect)))
+    );
 
     const reportFallback = () => {
       if (failed) return;
@@ -741,8 +783,8 @@ export default function DigitalOffice3D({
       keyLight.position.set(-5, 12, 8);
       keyLight.castShadow = true;
       keyLight.shadow.mapSize.set(1024, 1024);
-      keyLight.shadow.camera.left = -12;
-      keyLight.shadow.camera.right = 12;
+      keyLight.shadow.camera.left = -19;
+      keyLight.shadow.camera.right = 19;
       keyLight.shadow.camera.top = 12;
       keyLight.shadow.camera.bottom = -12;
       scene.add(keyLight);
@@ -750,11 +792,11 @@ export default function DigitalOffice3D({
       warmWallWash.position.set(0, 3.75, -4.65);
       scene.add(warmWallWash);
       const crimsonWallWash = new THREE.PointLight('#c8102e', 1.05, 9, 1.8);
-      crimsonWallWash.position.set(-6.9, 2.6, -4.2);
+      crimsonWallWash.position.set(-12.9, 2.6, -4.2);
       scene.add(crimsonWallWash);
 
       const floor = new THREE.Mesh(
-        new THREE.PlaneGeometry(20, 12),
+        new THREE.PlaneGeometry(36, 12),
         new THREE.MeshPhysicalMaterial({
           color: '#20232c',
           roughness: 0.34,
@@ -768,22 +810,22 @@ export default function DigitalOffice3D({
       floor.receiveShadow = true;
       scene.add(floor);
 
-      addBox(scene, [0, -0.32, 0], [20.35, 0.5, 12.35], makeMaterial('#172328'));
-      addBox(scene, [0, -0.28, -5.85], [20, 0.45, 0.28], makeMaterial('#26383c'));
-      addBox(scene, [-9.85, -0.28, 0], [0.28, 0.45, 12], makeMaterial('#26383c'));
-      addBox(scene, [9.85, -0.28, 0], [0.28, 0.45, 12], makeMaterial('#26383c'));
+      addBox(scene, [0, -0.32, 0], [36.35, 0.5, 12.35], makeMaterial('#172328'));
+      addBox(scene, [0, -0.28, -5.85], [36, 0.45, 0.28], makeMaterial('#26383c'));
+      addBox(scene, [-17.85, -0.28, 0], [0.28, 0.45, 12], makeMaterial('#26383c'));
+      addBox(scene, [17.85, -0.28, 0], [0.28, 0.45, 12], makeMaterial('#26383c'));
       const floorBorder = makeMaterial('#334347', { roughness: 0.92 });
-      addBox(scene, [0, -0.02, -5.84], [20, 0.07, 0.25], floorBorder);
-      addBox(scene, [0, -0.02, 5.84], [20, 0.07, 0.25], floorBorder);
-      addBox(scene, [-9.84, -0.02, 0], [0.25, 0.07, 12], floorBorder);
-      addBox(scene, [9.84, -0.02, 0], [0.25, 0.07, 12], floorBorder);
+      addBox(scene, [0, -0.02, -5.84], [36, 0.07, 0.25], floorBorder);
+      addBox(scene, [0, -0.02, 5.84], [36, 0.07, 0.25], floorBorder);
+      addBox(scene, [-17.84, -0.02, 0], [0.25, 0.07, 12], floorBorder);
+      addBox(scene, [17.84, -0.02, 0], [0.25, 0.07, 12], floorBorder);
       const goldFloorInlay = makeMaterial('#b49437', {
         metalness: 0.72,
         roughness: 0.34,
         emissive: '#6b4c18',
         emissiveIntensity: 0.18,
       });
-      addBox(scene, [0, -0.045, 5.48], [13.8, 0.018, 0.028], goldFloorInlay);
+      addBox(scene, [0, -0.045, 5.48], [25.8, 0.018, 0.028], goldFloorInlay);
 
       const wallMat = makeMaterial('#33333a', { roughness: 0.87, metalness: 0.12 });
       const wallTrim = makeMaterial('#6b604b', { roughness: 0.52, metalness: 0.5 });
@@ -793,14 +835,14 @@ export default function DigitalOffice3D({
         makeMaterial('#665644', { roughness: 0.88 }),
       ];
       const backWallZ = -5.85;
-      addBox(scene, [-6.65, 2.18, backWallZ], [6.7, 4.36, 0.32], wallMat);
-      addBox(scene, [6.65, 2.18, backWallZ], [6.7, 4.36, 0.32], wallMat);
+      addBox(scene, [-10.55, 2.18, backWallZ], [14.6, 4.36, 0.32], wallMat);
+      addBox(scene, [10.55, 2.18, backWallZ], [14.6, 4.36, 0.32], wallMat);
       addBox(scene, [0, 0.5, backWallZ], [6.6, 1, 0.32], wallMat);
       addBox(scene, [0, 3.68, backWallZ], [6.6, 1.32, 0.32], wallMat);
 
       const sideWallMat = makeMaterial('#2b393e', { roughness: 0.96 });
-      addBox(scene, [-9.84, 1.86, -2.68], [0.32, 3.72, 6.34], sideWallMat);
-      addBox(scene, [9.84, 1.86, -2.68], [0.32, 3.72, 6.34], sideWallMat);
+      addBox(scene, [-17.84, 1.86, -2.68], [0.32, 3.72, 6.34], sideWallMat);
+      addBox(scene, [17.84, 1.86, -2.68], [0.32, 3.72, 6.34], sideWallMat);
 
       const windowPane = new THREE.Mesh(
         new THREE.PlaneGeometry(6.12, 1.92),
@@ -839,7 +881,7 @@ export default function DigitalOffice3D({
           const z = -5.15 + slat * 0.58;
           addBox(
             scene,
-            [side * 9.63, 2.0, z],
+            [side * 17.63, 2.0, z],
             [0.11, 2.35, 0.09],
             woodSlatMaterials[(slat + 1) % woodSlatMaterials.length],
           );
@@ -852,16 +894,16 @@ export default function DigitalOffice3D({
         emissiveIntensity: 0.28,
         roughness: 0.52,
       });
-      addBox(scene, [6.72, 2.18, -5.59], [2.65, 1.62, 0.16], boardFrame);
-      addBox(scene, [6.72, 2.18, -5.49], [2.42, 1.38, 0.035], boardSurface);
+      addBox(scene, [14.75, 2.18, -5.59], [2.65, 1.62, 0.16], boardFrame);
+      addBox(scene, [14.75, 2.18, -5.49], [2.42, 1.38, 0.035], boardSurface);
       const markerInk = makeMaterial('#598477', { roughness: 0.8 });
-      addBox(scene, [6.34, 2.53, -5.465], [0.78, 0.035, 0.012], markerInk);
-      addBox(scene, [6.16, 2.38, -5.465], [0.42, 0.025, 0.012], markerInk);
-      addBox(scene, [7.12, 2.37, -5.465], [0.72, 0.025, 0.012], markerInk);
+      addBox(scene, [14.37, 2.53, -5.465], [0.78, 0.035, 0.012], markerInk);
+      addBox(scene, [14.19, 2.38, -5.465], [0.42, 0.025, 0.012], markerInk);
+      addBox(scene, [15.15, 2.37, -5.465], [0.72, 0.025, 0.012], markerInk);
       const shelfMaterial = makeMaterial('#695641', { roughness: 0.88 });
-      addBox(scene, [6.72, 1.3, -5.4], [2.95, 0.12, 0.48], shelfMaterial);
+      addBox(scene, [14.75, 1.3, -5.4], [2.95, 0.12, 0.48], shelfMaterial);
       [-0.95, 0.95].forEach((offset) => {
-        addBox(scene, [6.72 + offset, 1.12, -5.52], [0.1, 0.28, 0.1], wallTrim);
+        addBox(scene, [14.75 + offset, 1.12, -5.52], [0.1, 0.28, 0.1], wallTrim);
       });
 
       const brushedGold = makeMaterial('#c8a644', {
@@ -967,7 +1009,7 @@ export default function DigitalOffice3D({
         deskLampLights.set(name, deskLamp);
 
         const seat = new THREE.Group();
-        seat.position.set(x, 0, 1.32);
+        seat.position.set(x, 0, -0.33);
         scene.add(seat);
         addBox(seat, [0, 0.62, 0], [1.0, 0.18, 0.78], sharedMaterials.chair);
         addBox(seat, [0, 1.02, -0.52], [1.0, 0.76, 0.14], sharedMaterials.chair);
@@ -1046,7 +1088,7 @@ export default function DigitalOffice3D({
       [-0.95, 0.95].forEach((x) => addBox(scene, [x, 0.16, 1.35], [0.08, 0.34, 0.08], sharedMaterials.leg));
 
       const coffee = new THREE.Group();
-      coffee.position.set(7.7, 0, 3.1);
+      coffee.position.set(14.55, 0, 3.1);
       scene.add(coffee);
       addBox(coffee, [0, 0.72, 0], [1.1, 1.38, 0.88], makeMaterial('#35494d'));
       addBox(coffee, [0, 1.14, 0.46], [0.72, 0.42, 0.045], makeMaterial('#142326'));
@@ -1055,7 +1097,7 @@ export default function DigitalOffice3D({
       coffeeGlow.position.set(0, 1.4, 0.85);
       coffee.add(coffeeGlow);
 
-      [-8.1, -7.5, 8.3, 8.85].forEach((x, index) => {
+      [-15.2, -14.4, 14.4, 15.2].forEach((x, index) => {
         const plant = new THREE.Group();
         plant.position.set(x, 0, index % 2 ? 3.9 : 4.5);
         scene.add(plant);
@@ -1094,6 +1136,7 @@ export default function DigitalOffice3D({
         const width = Math.max(1, mount.clientWidth);
         const height = Math.max(1, mount.clientHeight);
         camera.aspect = width / height;
+        cameraDistance = fitCameraDistance(cameraDistance);
         camera.updateProjectionMatrix();
         renderer.setSize(width, height, false);
       };
@@ -1153,7 +1196,7 @@ export default function DigitalOffice3D({
       };
       const handleWheel = (event: WheelEvent) => {
         event.preventDefault();
-        cameraDistance = THREE.MathUtils.clamp(cameraDistance + event.deltaY * 0.012, 11, 28);
+        cameraDistance = THREE.MathUtils.clamp(cameraDistance + event.deltaY * 0.012, 12, 42);
         updateCamera();
       };
       const handleContextLost = (event: Event) => {
@@ -1180,7 +1223,7 @@ export default function DigitalOffice3D({
           const preset = CAMERA_PRESETS[cameraPresetRef.current];
           azimuth = preset.azimuth;
           polar = preset.polar;
-          cameraDistance = preset.distance;
+          cameraDistance = fitCameraDistance(preset.distance);
           cameraTarget.set(preset.target[0], preset.target[1], preset.target[2]);
           focusedAgentName = null;
           lastSelectedAgent = selectedAgentRef.current;
@@ -1192,13 +1235,13 @@ export default function DigitalOffice3D({
         if (focusedAgentName) {
           const x = deskPositions.get(focusedAgentName) ?? 0;
           focusTarget.set(
-            THREE.MathUtils.clamp(x, -2.35, 2.35),
+            THREE.MathUtils.clamp(x, -7.5, 7.5),
             0.4,
             THREE.MathUtils.clamp(-1.65, -1.35, 1.8),
           );
           cameraTarget.lerp(focusTarget, 1 - Math.exp(-delta * 0.004));
         }
-        cameraTarget.x = THREE.MathUtils.clamp(cameraTarget.x, -2.35, 2.35);
+        cameraTarget.x = THREE.MathUtils.clamp(cameraTarget.x, -7.5, 7.5);
         cameraTarget.z = THREE.MathUtils.clamp(cameraTarget.z, -1.35, 1.8);
         updateCamera();
 

@@ -171,6 +171,16 @@
   background: #c8102e;
 }
 
+.office-agent-avatar--4 {
+  background: #438564;
+  box-shadow: 0 0 10px rgba(67, 133, 100, 0.3);
+}
+
+.office-agent-avatar--5 {
+  background: #bd7045;
+  box-shadow: 0 0 10px rgba(189, 112, 69, 0.3);
+}
+
 .office-chip-name {
   color: #c3cfca;
   font-size: 9px;
