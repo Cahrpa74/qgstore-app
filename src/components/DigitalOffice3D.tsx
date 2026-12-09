@@ -20,7 +20,10 @@ interface DigitalOffice3DProps {
   onFallback: () => void;
 }
 
-const AGENT_COLORS = ['#e5a84b', '#58b8a5', '#9a82dd', '#5489c9'];
+const AGENT_COLORS = ['#c19a50', '#277d75', '#46508f', '#aa263b'];
+const AGENT_SKIN_COLORS = ['#f0bd91', '#d99b76', '#e5b496', '#e8b494'];
+const AGENT_HAIR_COLORS = ['#20232a', '#2a2529', '#24242e', '#352329'];
+const AGENT_BADGES = ['APP', 'DATA', 'SEC', '3D'];
 const AGENT_NAMES = ['App Builder', 'Scraper & API', 'Security & Deploy', 'UI & 3D Designer'];
 const DESK_XS = [-6.6, -2.2, 2.2, 6.6];
 const LOUNGE_XS = [-3.6, -1.2, 1.2, 3.6];
@@ -130,6 +133,495 @@ function makeStatusLabel(agent: AgentState) {
   return addLabel(text, color, background, 512, 96);
 }
 
+function makeFaceTexture(skinColor: string) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Unable to create character face texture.');
+
+  context.clearRect(0, 0, 512, 512);
+  context.save();
+  context.scale(2, 2);
+  const skin = context.createRadialGradient(112, 80, 14, 128, 128, 122);
+  skin.addColorStop(0, '#fff0d9');
+  skin.addColorStop(0.58, skinColor);
+  skin.addColorStop(1, '#a76c56');
+  context.fillStyle = skin;
+  context.beginPath();
+  context.ellipse(128, 128, 91, 112, 0, 0, Math.PI * 2);
+  context.fill();
+  context.strokeStyle = 'rgba(255, 242, 219, 0.55)';
+  context.lineWidth = 3;
+  context.stroke();
+
+  context.lineCap = 'round';
+  context.strokeStyle = '#493638';
+  context.lineWidth = 6;
+  context.beginPath();
+  context.moveTo(77, 89);
+  context.quadraticCurveTo(95, 78, 111, 87);
+  context.moveTo(145, 87);
+  context.quadraticCurveTo(163, 77, 180, 90);
+  context.stroke();
+
+  [94, 163].forEach((x) => {
+    context.fillStyle = '#fffaf1';
+    context.beginPath();
+    context.ellipse(x, 109, 16, 11, 0, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = '#35444a';
+    context.beginPath();
+    context.arc(x + 2, 110, 7, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = '#fff';
+    context.beginPath();
+    context.arc(x + 4, 107, 2.5, 0, Math.PI * 2);
+    context.fill();
+  });
+  context.strokeStyle = 'rgba(120, 71, 62, 0.65)';
+  context.lineWidth = 4;
+  context.beginPath();
+  context.moveTo(128, 118);
+  context.quadraticCurveTo(119, 145, 130, 148);
+  context.stroke();
+  context.strokeStyle = '#9b4f4a';
+  context.lineWidth = 5;
+  context.beginPath();
+  context.moveTo(103, 166);
+  context.quadraticCurveTo(128, 186, 153, 165);
+  context.stroke();
+  context.restore();
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function makeRoleBadgeTexture(label: string) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Unable to create character role badge.');
+
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = 'rgba(14, 17, 24, 0.9)';
+  context.beginPath();
+  context.roundRect(12, 12, 488, 232, 44);
+  context.fill();
+  context.strokeStyle = '#d4af37';
+  context.lineWidth = 10;
+  context.stroke();
+  context.fillStyle = '#fff0c1';
+  context.font = '700 112px "Arial", sans-serif';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillText(label, 256, 130, 420);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function makeHairMaterial(color: string) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Unable to create procedural hair texture.');
+
+  context.fillStyle = color;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  for (let strand = 0; strand < 32; strand += 1) {
+    const x = strand * 4;
+    context.strokeStyle = strand % 3 === 0
+      ? 'rgba(240, 218, 180, 0.18)'
+      : 'rgba(0, 0, 0, 0.2)';
+    context.lineWidth = strand % 3 === 0 ? 1.3 : 1;
+    context.beginPath();
+    context.moveTo(x, 0);
+    context.bezierCurveTo(x + 18, 38, x - 14, 88, x + 5, 128);
+    context.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(2, 2);
+  return makeMaterial(color, { map: texture, roughness: 0.92 });
+}
+
+function makeStudioBannerTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1536;
+  canvas.height = 512;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Unable to create studio crest texture.');
+
+  const background = context.createLinearGradient(0, 0, 1536, 512);
+  background.addColorStop(0, '#c8102e');
+  background.addColorStop(0.52, '#920b22');
+  background.addColorStop(1, '#4b0915');
+  context.fillStyle = background;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+
+  context.fillStyle = 'rgba(255, 255, 255, 0.96)';
+  context.beginPath();
+  context.moveTo(0, 365);
+  context.lineTo(0, 286);
+  context.lineTo(395, 0);
+  context.lineTo(502, 0);
+  context.closePath();
+  context.fill();
+  context.fillStyle = 'rgba(255, 255, 255, 0.08)';
+  context.fillRect(774, 0, 4, canvas.height);
+  context.strokeStyle = 'rgba(244, 208, 112, 0.2)';
+  context.lineWidth = 2;
+  for (let y = 18; y < canvas.height; y += 24) {
+    context.beginPath();
+    context.moveTo(800, y);
+    context.lineTo(canvas.width - 22, y);
+    context.stroke();
+  }
+
+  context.fillStyle = '#e0bd59';
+  const cx = 480;
+  const cy = 275;
+  context.beginPath();
+  context.moveTo(cx, cy - 44);
+  context.bezierCurveTo(cx - 82, cy - 146, cx - 206, cy - 166, cx - 297, cy - 128);
+  context.bezierCurveTo(cx - 235, cy - 114, cx - 198, cy - 54, cx - 177, cy + 10);
+  context.lineTo(cx - 282, cy - 10);
+  context.lineTo(cx - 157, cy + 51);
+  context.lineTo(cx - 245, cy + 65);
+  context.lineTo(cx - 114, cy + 103);
+  context.lineTo(cx - 54, cy + 50);
+  context.lineTo(cx - 33, cy + 126);
+  context.lineTo(cx, cy + 163);
+  context.lineTo(cx + 33, cy + 126);
+  context.lineTo(cx + 54, cy + 50);
+  context.lineTo(cx + 114, cy + 103);
+  context.lineTo(cx + 245, cy + 65);
+  context.lineTo(cx + 157, cy + 51);
+  context.lineTo(cx + 282, cy - 10);
+  context.lineTo(cx + 177, cy + 10);
+  context.bezierCurveTo(cx + 198, cy - 54, cx + 235, cy - 114, cx + 297, cy - 128);
+  context.bezierCurveTo(cx + 206, cy - 166, cx + 82, cy - 146, cx, cy - 44);
+  context.closePath();
+  context.fill();
+  context.fillStyle = '#761020';
+  context.beginPath();
+  context.ellipse(cx, cy + 4, 34, 96, 0, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = '#e0bd59';
+  context.beginPath();
+  context.arc(cx + 16, cy - 65, 26, 0, Math.PI * 2);
+  context.fill();
+  context.beginPath();
+  context.moveTo(cx + 35, cy - 62);
+  context.lineTo(cx + 72, cy - 51);
+  context.lineTo(cx + 36, cy - 42);
+  context.closePath();
+  context.fill();
+  context.fillStyle = '#861020';
+  for (let feather = 0; feather < 5; feather += 1) {
+    const offset = feather * 34;
+    context.beginPath();
+    context.moveTo(cx - 260 + offset, cy - 104 + feather * 8);
+    context.lineTo(cx - 176 + offset, cy - 33 + feather * 7);
+    context.lineTo(cx - 238 + offset, cy - 55 + feather * 4);
+    context.closePath();
+    context.fill();
+    context.beginPath();
+    context.moveTo(cx + 260 - offset, cy - 104 + feather * 8);
+    context.lineTo(cx + 176 - offset, cy - 33 + feather * 7);
+    context.lineTo(cx + 238 - offset, cy - 55 + feather * 4);
+    context.closePath();
+    context.fill();
+  }
+
+  context.fillStyle = '#f3d87a';
+  for (let star = 0; star < 5; star += 1) {
+    const x = cx - 100 + star * 50;
+    const y = 58 + Math.abs(star - 2) * 9;
+    context.beginPath();
+    for (let point = 0; point < 10; point += 1) {
+      const angle = -Math.PI / 2 + (point * Math.PI) / 5;
+      const radius = point % 2 === 0 ? 15 : 6;
+      const px = x + Math.cos(angle) * radius;
+      const py = y + Math.sin(angle) * radius;
+      if (point === 0) context.moveTo(px, py);
+      else context.lineTo(px, py);
+    }
+    context.closePath();
+    context.fill();
+  }
+
+  context.textAlign = 'center';
+  context.fillStyle = '#f1d77a';
+  context.font = '600 45px Georgia, serif';
+  context.letterSpacing = '8px';
+  context.fillText('AL AHLY SC', 1132, 130);
+  context.font = '700 172px Georgia, serif';
+  context.letterSpacing = '2px';
+  context.fillText('1907', 1132, 315);
+  context.fillStyle = '#fff0d0';
+  context.font = '500 29px Arial, sans-serif';
+  context.letterSpacing = '7px';
+  context.fillText('CAIRO  ·  CLUB HERITAGE', 1132, 386);
+
+  context.strokeStyle = '#e4c867';
+  context.lineWidth = 10;
+  context.strokeRect(12, 12, canvas.width - 24, canvas.height - 24);
+  context.strokeStyle = 'rgba(255, 244, 210, 0.46)';
+  context.lineWidth = 2;
+  context.strokeRect(30, 30, canvas.width - 60, canvas.height - 60);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+function makeContactShadowTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Unable to create character shadow texture.');
+
+  const gradient = context.createRadialGradient(64, 64, 6, 64, 64, 62);
+  gradient.addColorStop(0, 'rgba(0, 0, 0, 0.45)');
+  gradient.addColorStop(0.45, 'rgba(0, 0, 0, 0.22)');
+  gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 128, 128);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+const LIMB_AXIS = new THREE.Vector3(0, 1, 0);
+const LIMB_START = new THREE.Vector3();
+const LIMB_END = new THREE.Vector3();
+const LIMB_DIRECTION = new THREE.Vector3();
+
+function placeLimbSegment(
+  mesh: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshStandardMaterial>,
+  start: [number, number, number],
+  end: [number, number, number],
+) {
+  LIMB_START.set(start[0], start[1], start[2]);
+  LIMB_END.set(end[0], end[1], end[2]);
+  LIMB_DIRECTION.subVectors(LIMB_END, LIMB_START);
+  mesh.position.copy(LIMB_START).add(LIMB_END).multiplyScalar(0.5);
+  mesh.scale.y = LIMB_DIRECTION.length();
+  mesh.quaternion.setFromUnitVectors(LIMB_AXIS, LIMB_DIRECTION.normalize());
+}
+
+interface SculptedPose {
+  group: THREE.Group;
+  head: THREE.Group;
+  torso: THREE.Mesh<THREE.CapsuleGeometry, THREE.MeshStandardMaterial>;
+  leftForearm: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshStandardMaterial>;
+  rightForearm: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshStandardMaterial>;
+  leftHand: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>;
+  rightHand: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>;
+}
+
+interface AgentRig {
+  standing: SculptedPose;
+  seated: SculptedPose;
+  shadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+}
+
+function addSphere(
+  parent: THREE.Object3D,
+  position: [number, number, number],
+  radius: number,
+  material: THREE.MeshStandardMaterial,
+  scale: [number, number, number] = [1, 1, 1],
+) {
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 18, 14), material);
+  mesh.position.set(position[0], position[1], position[2]);
+  mesh.scale.set(scale[0], scale[1], scale[2]);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+function addLimbSegment(
+  parent: THREE.Object3D,
+  radius: number,
+  material: THREE.MeshStandardMaterial,
+) {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 0.96, 1, 12), material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+function createSculptedPose(
+  index: number,
+  seated: boolean,
+  coat: THREE.MeshStandardMaterial,
+  skin: THREE.MeshStandardMaterial,
+  hair: THREE.MeshStandardMaterial,
+  gold: THREE.MeshStandardMaterial,
+  shoe: THREE.MeshStandardMaterial,
+  faceTexture: THREE.Texture,
+  badgeTexture: THREE.Texture,
+): SculptedPose {
+  const group = new THREE.Group();
+  const torso = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.28, 0.52, 6, 16),
+    coat,
+  );
+  torso.position.set(0, seated ? 1.3 : 1.04, 0);
+  torso.castShadow = true;
+  torso.receiveShadow = true;
+  group.add(torso);
+
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.22, 14), skin);
+  neck.position.set(0, seated ? 1.73 : 1.55, 0);
+  group.add(neck);
+  const head = new THREE.Group();
+  head.position.set(0, seated ? 1.99 : 1.78, 0);
+  group.add(head);
+  addSphere(head, [0, 0, 0], 0.29, skin, [0.93, 1.02, 0.88]);
+  const face = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.42, 0.46),
+    new THREE.MeshBasicMaterial({
+      map: faceTexture,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  face.position.set(0, -0.025, 0.29);
+  head.add(face);
+
+  const hairCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.31, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.34),
+    hair,
+  );
+  hairCap.position.set(0, 0.045, -0.005);
+  hairCap.castShadow = true;
+  head.add(hairCap);
+  if (index === 0) {
+    [-1, 1].forEach((side) => {
+      const lens = new THREE.Mesh(
+        new THREE.TorusGeometry(0.067, 0.012, 8, 20),
+        gold,
+      );
+      lens.position.set(side * 0.087, -0.012, 0.312);
+      head.add(lens);
+    });
+    const bridge = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.045, 8), gold);
+    bridge.rotation.z = Math.PI / 2;
+    bridge.position.set(0, -0.012, 0.313);
+    head.add(bridge);
+  } else if (index === 1) {
+    [-1, 1].forEach((side) => {
+      addSphere(head, [side * 0.275, -0.045, 0.015], 0.07, gold, [0.75, 1, 0.7]);
+    });
+    const mic = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.012, 6, 16, Math.PI), gold);
+    mic.rotation.z = Math.PI / 2;
+    mic.position.set(0.19, -0.11, 0.12);
+    head.add(mic);
+  } else if (index === 2) {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.31, 0.15, 16), coat);
+    cap.position.set(0, 0.25, 0);
+    cap.castShadow = true;
+    head.add(cap);
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.3, 0.045, 16), hair);
+    brim.position.set(0, 0.17, 0.08);
+    head.add(brim);
+    const headset = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.025, 8, 24), gold);
+    headset.rotation.x = Math.PI / 2;
+    headset.position.set(0, -0.02, -0.005);
+    head.add(headset);
+    [-1, 1].forEach((side) => addSphere(head, [side * 0.28, -0.04, 0.05], 0.06, coat));
+  } else {
+    [-1, 1].forEach((side) => {
+      addSphere(head, [side * 0.19, 0.13, 0.12], 0.12, hair, [1, 0.75, 0.8]);
+    });
+    const accent = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.018, 6, 16), gold);
+    accent.position.set(0.2, 0.21, 0.12);
+    accent.rotation.x = 0.35;
+    head.add(accent);
+  }
+
+  const badge = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.36, 0.18),
+    new THREE.MeshBasicMaterial({
+      map: badgeTexture,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  badge.position.set(0, seated ? 1.35 : 1.1, 0.3);
+  group.add(badge);
+  const jacketLine = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.42, 8), gold);
+  jacketLine.position.set(0, seated ? 1.25 : 1.0, 0.3);
+  group.add(jacketLine);
+
+  const leftUpperArm = addLimbSegment(group, 0.075, coat);
+  const rightUpperArm = addLimbSegment(group, 0.075, coat);
+  const leftForearm = addLimbSegment(group, 0.062, coat);
+  const rightForearm = addLimbSegment(group, 0.062, coat);
+  const leftElbow = addSphere(group, [-0.36, 0.94, 0], 0.078, coat);
+  const rightElbow = addSphere(group, [0.36, 0.94, 0], 0.078, coat);
+  const leftHand = addSphere(group, [-0.28, 0.85, 0], 0.075, skin, [0.9, 0.82, 1.15]);
+  const rightHand = addSphere(group, [0.28, 0.85, 0], 0.075, skin, [0.9, 0.82, 1.15]);
+
+  if (seated) {
+    addSphere(group, [0, 0.88, 0], 0.18, coat, [1, 0.72, 1]);
+    placeLimbSegment(leftUpperArm, [-0.25, 1.52, 0], [-0.37, 1.19, -0.28]);
+    placeLimbSegment(rightUpperArm, [0.25, 1.52, 0], [0.37, 1.19, -0.28]);
+    placeLimbSegment(leftForearm, [-0.37, 1.19, -0.28], [-0.28, 1.18, -0.82]);
+    placeLimbSegment(rightForearm, [0.37, 1.19, -0.28], [0.28, 1.18, -0.82]);
+    leftElbow.position.set(-0.37, 1.19, -0.28);
+    rightElbow.position.set(0.37, 1.19, -0.28);
+    leftHand.position.set(-0.28, 1.18, -0.82);
+    rightHand.position.set(0.28, 1.18, -0.82);
+
+    [-1, 1].forEach((side) => {
+      const thigh = addLimbSegment(group, 0.105, coat);
+      placeLimbSegment(thigh, [side * 0.13, 0.99, 0.03], [side * 0.15, 0.84, 0.62]);
+      addSphere(group, [side * 0.15, 0.84, 0.62], 0.11, coat);
+      const shin = addLimbSegment(group, 0.075, shoe);
+      placeLimbSegment(shin, [side * 0.15, 0.79, 0.62], [side * 0.15, 0.13, 0.62]);
+      addSphere(group, [side * 0.15, 0.09, 0.72], 0.12, shoe, [1, 0.58, 1.5]);
+    });
+  } else {
+    placeLimbSegment(leftUpperArm, [-0.25, 1.28, 0], [-0.38, 0.91, 0.03]);
+    placeLimbSegment(rightUpperArm, [0.25, 1.28, 0], [0.38, 0.91, 0.03]);
+    placeLimbSegment(leftForearm, [-0.38, 0.91, 0.03], [-0.36, 0.79, 0.2]);
+    placeLimbSegment(rightForearm, [0.38, 0.91, 0.03], [0.36, 0.79, 0.2]);
+    leftElbow.position.set(-0.38, 0.91, 0.03);
+    rightElbow.position.set(0.38, 0.91, 0.03);
+    leftHand.position.set(-0.36, 0.79, 0.2);
+    rightHand.position.set(0.36, 0.79, 0.2);
+
+    [-1, 1].forEach((side) => {
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.46, 4, 12), shoe);
+      leg.position.set(side * 0.13, 0.37, 0);
+      leg.castShadow = true;
+      group.add(leg);
+      addSphere(group, [side * 0.13, 0.08, 0.1], 0.12, shoe, [1, 0.58, 1.55]);
+    });
+  }
+
+  return { group, head, torso, leftForearm, rightForearm, leftHand, rightHand };
+}
+
 export default function DigitalOffice3D({
   agents,
   selectedAgent,
@@ -187,6 +679,7 @@ export default function DigitalOffice3D({
     const cameraTarget = new THREE.Vector3(0, 0.4, 0);
     let cameraDistance = 18;
     const agentGroups = new Map<string, THREE.Group>();
+    const characterRigs = new Map<string, AgentRig>();
     const deskGroups = new Map<string, THREE.Group>();
     const monitorMaterials = new Map<string, THREE.MeshStandardMaterial>();
     const statusLights = new Map<string, THREE.PointLight>();
@@ -200,8 +693,8 @@ export default function DigitalOffice3D({
     let lastResetViewToken = resetViewTokenRef.current;
     const focusTarget = new THREE.Vector3();
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#0b1218');
-    scene.fog = new THREE.Fog('#0b1218', 22, 38);
+    scene.background = new THREE.Color('#0b0d13');
+    scene.fog = new THREE.Fog('#0b0d13', 24, 42);
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 80);
 
     const reportFallback = () => {
@@ -237,14 +730,14 @@ export default function DigitalOffice3D({
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.12;
       renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
       renderer.domElement.className = 'office-3d-canvas';
       renderer.domElement.setAttribute('aria-label', 'Interactive 3D operations floor. Click an agent to select; drag to orbit and tilt, and use the wheel to zoom.');
       renderer.domElement.setAttribute('role', 'img');
       renderer.domElement.tabIndex = 0;
 
-      scene.add(new THREE.HemisphereLight('#a5d5d3', '#182128', 2.2));
-      const keyLight = new THREE.DirectionalLight('#e5f0e2', 2.35);
+      scene.add(new THREE.HemisphereLight('#d5d0c3', '#171924', 1.9));
+      const keyLight = new THREE.DirectionalLight('#f0dfc1', 2.2);
       keyLight.position.set(-5, 12, 8);
       keyLight.castShadow = true;
       keyLight.shadow.mapSize.set(1024, 1024);
@@ -253,10 +746,22 @@ export default function DigitalOffice3D({
       keyLight.shadow.camera.top = 12;
       keyLight.shadow.camera.bottom = -12;
       scene.add(keyLight);
+      const warmWallWash = new THREE.PointLight('#d4af37', 1.8, 11, 1.7);
+      warmWallWash.position.set(0, 3.75, -4.65);
+      scene.add(warmWallWash);
+      const crimsonWallWash = new THREE.PointLight('#c8102e', 1.05, 9, 1.8);
+      crimsonWallWash.position.set(-6.9, 2.6, -4.2);
+      scene.add(crimsonWallWash);
 
       const floor = new THREE.Mesh(
         new THREE.PlaneGeometry(20, 12),
-        makeMaterial('#202d30', { roughness: 0.98 }),
+        new THREE.MeshPhysicalMaterial({
+          color: '#20232c',
+          roughness: 0.34,
+          metalness: 0.2,
+          clearcoat: 0.66,
+          clearcoatRoughness: 0.28,
+        }),
       );
       floor.rotation.x = -Math.PI / 2;
       floor.position.y = -0.055;
@@ -272,9 +777,16 @@ export default function DigitalOffice3D({
       addBox(scene, [0, -0.02, 5.84], [20, 0.07, 0.25], floorBorder);
       addBox(scene, [-9.84, -0.02, 0], [0.25, 0.07, 12], floorBorder);
       addBox(scene, [9.84, -0.02, 0], [0.25, 0.07, 12], floorBorder);
+      const goldFloorInlay = makeMaterial('#b49437', {
+        metalness: 0.72,
+        roughness: 0.34,
+        emissive: '#6b4c18',
+        emissiveIntensity: 0.18,
+      });
+      addBox(scene, [0, -0.045, 5.48], [13.8, 0.018, 0.028], goldFloorInlay);
 
-      const wallMat = makeMaterial('#344348', { roughness: 0.96 });
-      const wallTrim = makeMaterial('#526366', { roughness: 0.78 });
+      const wallMat = makeMaterial('#33333a', { roughness: 0.87, metalness: 0.12 });
+      const wallTrim = makeMaterial('#6b604b', { roughness: 0.52, metalness: 0.5 });
       const woodSlatMaterials = [
         makeMaterial('#725d49', { roughness: 0.88 }),
         makeMaterial('#80684f', { roughness: 0.88 }),
@@ -292,11 +804,14 @@ export default function DigitalOffice3D({
 
       const windowPane = new THREE.Mesh(
         new THREE.PlaneGeometry(6.12, 1.92),
-        makeMaterial('#5f9294', {
-          emissive: '#45777b',
-          emissiveIntensity: 0.42,
-          metalness: 0.08,
-          roughness: 0.32,
+        new THREE.MeshPhysicalMaterial({
+          color: '#674831',
+          emissive: '#503214',
+          emissiveIntensity: 0.32,
+          metalness: 0.22,
+          roughness: 0.28,
+          clearcoat: 0.85,
+          clearcoatRoughness: 0.18,
         }),
       );
       windowPane.position.set(0, 2.04, -5.99);
@@ -306,7 +821,7 @@ export default function DigitalOffice3D({
       addBox(scene, [0, 3.05, -5.68], [6.58, 0.14, 0.42], windowFrame);
       [-3.22, 3.22].forEach((x) => addBox(scene, [x, 2.04, -5.68], [0.14, 2.12, 0.42], windowFrame));
       [-1.08, 1.08].forEach((x) => addBox(scene, [x, 2.04, -5.69], [0.065, 1.9, 0.24], windowFrame));
-      const windowLight = new THREE.PointLight('#9edfe0', 2.1, 10, 2);
+      const windowLight = new THREE.PointLight('#d4af62', 1.45, 10, 2);
       windowLight.position.set(0, 2.35, -5.1);
       scene.add(windowLight);
 
@@ -349,15 +864,57 @@ export default function DigitalOffice3D({
         addBox(scene, [6.72 + offset, 1.12, -5.52], [0.1, 0.28, 0.1], wallTrim);
       });
 
+      const brushedGold = makeMaterial('#c8a644', {
+        metalness: 0.78,
+        roughness: 0.3,
+        emissive: '#6f4a12',
+        emissiveIntensity: 0.12,
+      });
+      addBox(scene, [0, 3.67, -5.51], [3.98, 1.4, 0.16], makeMaterial('#1b1b22', {
+        metalness: 0.55,
+        roughness: 0.38,
+      }));
+      addBox(scene, [0, 4.345, -5.39], [3.98, 0.055, 0.07], brushedGold);
+      addBox(scene, [0, 2.995, -5.39], [3.98, 0.055, 0.07], brushedGold);
+      addBox(scene, [-1.96, 3.67, -5.39], [0.055, 1.4, 0.07], brushedGold);
+      addBox(scene, [1.96, 3.67, -5.39], [0.055, 1.4, 0.07], brushedGold);
+      const banner = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.82, 1.28),
+        new THREE.MeshPhysicalMaterial({
+          color: '#ffffff',
+          map: makeStudioBannerTexture(),
+          metalness: 0.18,
+          roughness: 0.31,
+          clearcoat: 0.82,
+          clearcoatRoughness: 0.2,
+          side: THREE.DoubleSide,
+        }),
+      );
+      banner.position.set(0, 3.67, -5.34);
+      banner.castShadow = true;
+      scene.add(banner);
+      const crestAccentLight = new THREE.PointLight('#d4af37', 1.4, 5.2, 1.5);
+      crestAccentLight.position.set(0, 3.68, -4.55);
+      scene.add(crestAccentLight);
+
       const sharedMaterials = {
-        desk: makeMaterial('#425057'),
-        deskEdge: makeMaterial('#75847f'),
-        leg: makeMaterial('#28363b'),
-        monitorBody: makeMaterial('#26343a'),
-        keyboard: makeMaterial('#8b9b96'),
-        chair: makeMaterial('#33474b'),
-        lampBase: makeMaterial('#344045'),
+      desk: makeMaterial('#34343c', { roughness: 0.48, metalness: 0.16 }),
+      deskEdge: makeMaterial('#8b7650', { roughness: 0.38, metalness: 0.55 }),
+      leg: makeMaterial('#20232b', { roughness: 0.5, metalness: 0.32 }),
+      monitorBody: makeMaterial('#1b1d25', { roughness: 0.4, metalness: 0.2 }),
+      keyboard: makeMaterial('#b19650', { roughness: 0.38, metalness: 0.48 }),
+      chair: makeMaterial('#282b35', { roughness: 0.68 }),
+      lampBase: makeMaterial('#292b33', { roughness: 0.44, metalness: 0.36 }),
       };
+      const shadowTexture = makeContactShadowTexture();
+      const shadowMaterial = new THREE.MeshBasicMaterial({
+      map: shadowTexture,
+      color: '#08090e',
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      });
 
       AGENT_NAMES.forEach((name, index) => {
         const x = DESK_XS[index];
@@ -410,11 +967,13 @@ export default function DigitalOffice3D({
         deskLampLights.set(name, deskLamp);
 
         const seat = new THREE.Group();
-        seat.position.set(x, 0, 0.4);
+        seat.position.set(x, 0, 1.32);
         scene.add(seat);
-        addBox(seat, [0, 0.62, 0], [0.95, 0.18, 0.86], sharedMaterials.chair);
-        addBox(seat, [0, 1.04, -0.34], [0.95, 0.9, 0.16], sharedMaterials.chair);
-        addBox(seat, [0, 0.25, 0], [0.16, 0.55, 0.16], sharedMaterials.leg);
+        addBox(seat, [0, 0.62, 0], [1.0, 0.18, 0.78], sharedMaterials.chair);
+        addBox(seat, [0, 1.02, -0.52], [1.0, 0.76, 0.14], sharedMaterials.chair);
+        [-0.39, 0.39].forEach((legX) => {
+          addBox(seat, [legX, 0.28, 0], [0.07, 0.5, 0.07], sharedMaterials.leg);
+        });
 
         const plaque = addLabel(name.toUpperCase(), '#c9d1c8', '#101a21ed', 512, 72);
         plaque.position.set(x, 2.25, -2.75);
@@ -424,30 +983,48 @@ export default function DigitalOffice3D({
         const selectionRing = new THREE.Mesh(
           new THREE.RingGeometry(1.23, 1.3, 48),
           new THREE.MeshBasicMaterial({
-            color: '#70dfc0',
+            color: '#d4af37',
             side: THREE.DoubleSide,
             transparent: true,
-            opacity: 0.46,
+            opacity: 0.54,
           }),
         );
         selectionRing.rotation.x = -Math.PI / 2;
-        selectionRing.position.set(x, 0.018, -1.65);
+        selectionRing.position.set(x, -0.047, -1.65);
         selectionRing.visible = name === selectedAgentRef.current;
         scene.add(selectionRing);
         selectionRings.set(name, selectionRing);
 
         const avatar = new THREE.Group();
         avatar.userData.agentName = name;
+        const coat = new THREE.MeshPhysicalMaterial({
+          color: AGENT_COLORS[index],
+          roughness: 0.43,
+          metalness: 0.18,
+          clearcoat: 0.28,
+          clearcoatRoughness: 0.42,
+        });
+        const skin = makeMaterial(AGENT_SKIN_COLORS[index], { roughness: 0.62 });
+        const hair = makeHairMaterial(AGENT_HAIR_COLORS[index]);
+        const gold = makeMaterial('#d4af37', { metalness: 0.68, roughness: 0.32 });
+        const shoe = makeMaterial('#20232c', { roughness: 0.58, metalness: 0.08 });
+        const faceTexture = makeFaceTexture(AGENT_SKIN_COLORS[index]);
+        const badgeTexture = makeRoleBadgeTexture(AGENT_BADGES[index]);
+        const standing = createSculptedPose(index, false, coat, skin, hair, gold, shoe, faceTexture, badgeTexture);
+        const seated = createSculptedPose(index, true, coat, skin, hair, gold, shoe, faceTexture, badgeTexture);
+        seated.group.visible = false;
+        avatar.add(standing.group, seated.group);
+        const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.65, 1.12), shadowMaterial);
+        shadow.rotation.x = -Math.PI / 2;
+        shadow.position.set(x, -0.048, -0.35);
+        shadow.renderOrder = 1;
+        scene.add(shadow);
         scene.add(avatar);
-        const coat = makeMaterial(AGENT_COLORS[index], { roughness: 0.68 });
-        const skin = makeMaterial(['#f0bd91', '#d99b76', '#e5b496', '#e8b494'][index]);
-        addBox(avatar, [0, 0.78, 0], [0.48, 0.58, 0.34], coat);
-        addBox(avatar, [0, 1.23, -0.01], [0.37, 0.37, 0.34], skin);
-        addBox(avatar, [-0.14, 0.31, 0], [0.14, 0.36, 0.16], sharedMaterials.leg);
-        addBox(avatar, [0.14, 0.31, 0], [0.14, 0.36, 0.16], sharedMaterials.leg);
-        addBox(avatar, [-0.31, 0.83, 0], [0.14, 0.46, 0.14], coat);
-        addBox(avatar, [0.31, 0.83, 0], [0.14, 0.46, 0.14], coat);
+        const initialAgent = agentsRef.current.find((agent) => agent.agent_name === name);
+        const startsInLounge = initialAgent?.status === 'idle';
+        avatar.position.set(startsInLounge ? LOUNGE_XS[index] : x, 0, startsInLounge ? 4.55 : -0.33);
         agentGroups.set(name, avatar);
+        characterRigs.set(name, { standing, seated, shadow });
         statusSprites.set(name, null);
 
         const statusLight = new THREE.PointLight('#5ee4c3', 0, 2.4);
@@ -497,8 +1074,8 @@ export default function DigitalOffice3D({
         }
       });
 
-      const loungeLabel = addLabel('LOUNGE  /  COFFEE STATION', '#82d9bc', '#10201fed', 512, 72);
-      loungeLabel.position.set(0, 1.98, 4.5);
+      const loungeLabel = addLabel('LOUNGE  /  COFFEE STATION', '#e3c56d', '#24151aed', 512, 72);
+      loungeLabel.position.set(0, 3.35, 4.5);
       loungeLabel.scale.set(2.7, 0.38, 1);
       scene.add(loungeLabel);
 
@@ -627,27 +1204,45 @@ export default function DigitalOffice3D({
 
         agentsRef.current.forEach((agent, index) => {
           const avatar = agentGroups.get(agent.agent_name);
+          const rig = characterRigs.get(agent.agent_name);
           const monitor = monitorMaterials.get(agent.agent_name);
           const lamp = statusLights.get(agent.agent_name);
           const deskLamp = deskLampLights.get(agent.agent_name);
           const lampShade = lampShadeMaterials.get(agent.agent_name);
-          if (!avatar || !monitor || !lamp || !deskLamp || !lampShade) return;
+          if (!avatar || !rig || !monitor || !lamp || !deskLamp || !lampShade) return;
           const selectionRing = selectionRings.get(agent.agent_name);
           if (selectionRing) selectionRing.visible = agent.agent_name === selectedAgentRef.current;
           const isIdle = agent.status === 'idle';
+          const isWorking = agent.status === 'working';
           const targetX = isIdle ? LOUNGE_XS[index] : (deskPositions.get(agent.agent_name) ?? DESK_XS[index]);
-          const targetZ = isIdle ? 2.9 : -0.1;
+          const targetZ = isIdle ? 4.55 : -0.33;
           avatar.position.x += (targetX - avatar.position.x) * 0.045;
           avatar.position.z += (targetZ - avatar.position.z) * 0.045;
-          avatar.position.y = Math.sin(elapsed / (isIdle ? 330 : 105) + index) * 0.035;
+          const breathing = Math.sin(elapsed / (isIdle ? 570 : 760) + index * 1.4) * 0.022;
+          avatar.position.y = breathing * 0.35;
+          rig.standing.group.visible = !isWorking;
+          rig.seated.group.visible = isWorking;
+          const activePose = isWorking ? rig.seated : rig.standing;
+          activePose.torso.position.y = (isWorking ? 1.3 : 1.04) + breathing;
+          activePose.head.rotation.y = Math.sin(elapsed / 1050 + index * 1.7) * 0.11;
+          activePose.head.rotation.x = Math.sin(elapsed / 1370 + index) * 0.035;
+          rig.shadow.position.x = avatar.position.x;
+          rig.shadow.position.z = avatar.position.z;
+          if (isWorking) {
+            const typing = Math.sin(elapsed / 82 + index) * 0.035;
+            placeLimbSegment(rig.seated.leftForearm, [-0.37, 1.19, -0.28], [-0.28, 1.18 + typing, -0.82]);
+            placeLimbSegment(rig.seated.rightForearm, [0.37, 1.19, -0.28], [0.28, 1.18 - typing, -0.82]);
+            rig.seated.leftHand.position.set(-0.28, 1.18 + typing, -0.82);
+            rig.seated.rightHand.position.set(0.28, 1.18 - typing, -0.82);
+          }
 
           const statusColor = agent.status === 'error'
-            ? '#ff5b5e'
+            ? '#c8102e'
             : agent.status === 'done'
-              ? '#a8e68a'
+              ? '#d4af37'
               : agent.status === 'working'
-                ? '#48dfbd'
-                : '#293f3c';
+                ? '#e5c363'
+                : '#555660';
           monitor.emissive.set(statusColor);
           monitor.emissiveIntensity = agent.status === 'error'
             ? pulse * 0.72
@@ -687,7 +1282,7 @@ export default function DigitalOffice3D({
             if (nextText) {
               const label = makeStatusLabel(agent);
               if (label) {
-                label.position.set(0, 2.0, 0);
+                label.position.set(0, 2.78, 0);
                 label.userData.label = nextText;
                 avatar.add(label);
                 statusSprites.set(agent.agent_name, label);

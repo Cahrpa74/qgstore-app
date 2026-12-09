@@ -14,6 +14,15 @@ interface AgentState {
   updated_at: string;
 }
 
+interface ActivityItem {
+  id: number;
+  agent_name: AgentName;
+  status: AgentStatus;
+  detail: string;
+  timestamp: string;
+  kind: 'order' | 'status';
+}
+
 const SCENE_WIDTH = 1120;
 const SCENE_HEIGHT = 560;
 const DigitalOffice3D = lazy(() => import('./DigitalOffice3D'));
@@ -54,6 +63,48 @@ const VOICE_PROFILES: Record<AgentName, { pitch: number; rate: number }> = {
   'Security & Deploy': { pitch: 0.78, rate: 0.92 },
   'UI & 3D Designer': { pitch: 1.24, rate: 1.06 },
 };
+
+const ORDER_PRESETS: Record<AgentName, Array<{ label: string; order: string }>> = {
+  'App Builder': [
+    { label: 'Build UI', order: 'Implement a polished, responsive UI improvement in the relevant feature. Preserve existing behavior and verify the build.' },
+    { label: 'Fix bug', order: 'Trace and fix the reported bug at its root cause. Add focused verification and preserve unrelated behavior.' },
+    { label: 'Review code', order: 'Review the relevant implementation for correctness and maintainability. Report actionable findings with file references.' },
+  ],
+  'Scraper & API': [
+    { label: 'Inspect directory', order: 'Inspect the provided exhibitor directory and identify its pagination, filters, and data fields before extraction.' },
+    { label: 'Verify records', order: 'Verify the supplied exhibitor records against their source pages and preserve source URLs and evidence.' },
+    { label: 'Check API', order: 'Check the relevant directory API behavior and report its response shape, pagination, and failure cases.' },
+  ],
+  'Security & Deploy': [
+    { label: 'Check deployment', order: 'Review the latest deployment status and logs, identify actionable failures, and report evidence before changing anything.' },
+    { label: 'Check headers', order: 'Verify the deployed site security headers and report any missing or misconfigured values.' },
+    { label: 'Review dependencies', order: 'Review dependency advisories and recommend the smallest safe remediation without force upgrades.' },
+  ],
+  'UI & 3D Designer': [
+    { label: 'Polish layout', order: 'Improve the visual hierarchy and responsive behavior of the relevant interface while preserving its existing interactions.' },
+    { label: 'Design scene', order: 'Improve the relevant 3D scene with procedural geometry, disciplined lazy loading, and a graceful rendering fallback.' },
+    { label: 'Review UX', order: 'Review the relevant user flow for usability and accessibility, then implement the most focused improvement.' },
+  ],
+};
+
+const AGENT_BADGES: Record<AgentName, string> = {
+  'App Builder': 'APP',
+  'Scraper & API': 'DATA',
+  'Security & Deploy': 'SEC',
+  'UI & 3D Designer': '3D',
+};
+
+function formatFreshness(updatedAt: string, now: number) {
+  const timestamp = Date.parse(updatedAt);
+  if (!Number.isFinite(timestamp)) return 'unknown';
+  const seconds = Math.max(0, Math.floor((now - timestamp) / 1000));
+  if (seconds < 5) return 'just now';
+  if (seconds < 60) return `${seconds}s ago`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours}h ago`;
+}
 
 function isAgentName(value: unknown): value is AgentName {
   return typeof value === 'string' && AGENT_NAMES.includes(value as AgentName);
@@ -377,7 +428,11 @@ export default function DigitalOffice() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const agentRef = useRef(INITIAL_AGENTS);
   const localOverrides = useRef<Partial<Record<AgentName, AgentState>>>({});
+  const observedAgentStates = useRef(new Map<AgentName, AgentState>());
+  const activitySequence = useRef(0);
   const [agents, setAgents] = useState(INITIAL_AGENTS);
+  const [activityLog, setActivityLog] = useState<ActivityItem[]>([]);
+  const [now, setNow] = useState(Date.now());
   const [authChecked, setAuthChecked] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [loginUsername, setLoginUsername] = useState('');
@@ -400,6 +455,23 @@ export default function DigitalOffice() {
   useEffect(() => {
     agentRef.current = agents;
   }, [agents]);
+
+  const recordActivity = useCallback((
+    agent_name: AgentName,
+    detail: string,
+    status: AgentStatus,
+    kind: ActivityItem['kind'],
+  ) => {
+    const item: ActivityItem = {
+      id: ++activitySequence.current,
+      agent_name,
+      status,
+      detail,
+      timestamp: new Date().toISOString(),
+      kind,
+    };
+    setActivityLog((current) => [item, ...current].slice(0, 40));
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -456,6 +528,22 @@ export default function DigitalOffice() {
       }
       const payload = await response.json();
       const rows = normalizeAgentRows(payload.agents);
+      rows.forEach((row) => {
+        const previous = observedAgentStates.current.get(row.agent_name);
+        if (previous && (
+          previous.status !== row.status ||
+          previous.current_task !== row.current_task
+        )) {
+          const taskChanged = row.current_task.trim() && previous.current_task !== row.current_task;
+          recordActivity(
+            row.agent_name,
+            taskChanged ? row.current_task : `Status changed to ${row.status}`,
+            row.status,
+            taskChanged ? 'order' : 'status',
+          );
+        }
+        observedAgentStates.current.set(row.agent_name, row);
+      });
       setAgents((current) => current.map((agent) => (
         localOverrides.current[agent.agent_name] ||
         rows.find((row) => row.agent_name === agent.agent_name) ||
@@ -468,7 +556,7 @@ export default function DigitalOffice() {
       setApiConnected(false);
       setSyncMessage(message);
     }
-  }, [expireOfficeSession]);
+  }, [expireOfficeSession, recordActivity]);
 
   useEffect(() => {
     if (!authChecked || !isAuthenticated) return undefined;
@@ -480,6 +568,12 @@ export default function DigitalOffice() {
       window.clearInterval(pollInterval);
     };
   }, [authChecked, isAuthenticated, refreshStatuses]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (!authChecked || !isAuthenticated || floorMode !== '2d') return undefined;
@@ -589,6 +683,7 @@ export default function DigitalOffice() {
       updated_at: new Date().toISOString(),
     };
     localOverrides.current[agentName] = updated;
+    observedAgentStates.current.set(agentName, updated);
     setAgents((current) => current.map((agent) => (
       agent.agent_name === agentName ? updated : agent
     )));
@@ -613,14 +708,23 @@ export default function DigitalOffice() {
       }
       if (!response.ok) throw new Error(payload.error || `Status update failed (${response.status})`);
       delete localOverrides.current[agentName];
+      let savedAgent = updated;
       if (payload.agent) {
         const [saved] = normalizeAgentRows([payload.agent]);
         if (saved) {
+          savedAgent = saved;
           setAgents((current) => current.map((agent) => (
             agent.agent_name === saved.agent_name ? saved : agent
           )));
         }
       }
+      observedAgentStates.current.set(agentName, savedAgent);
+      recordActivity(
+        agentName,
+        status === 'working' ? (currentTask || 'Order started') : `Set status to ${status}`,
+        status,
+        status === 'working' ? 'order' : 'status',
+      );
       setApiConnected(true);
       setSyncMessage('');
       onSaved?.();
@@ -629,6 +733,14 @@ export default function DigitalOffice() {
       setApiConnected(false);
       const message = 'Preview only — update could not be saved to Supabase.';
       setSyncMessage(message);
+      recordActivity(
+        agentName,
+        status === 'working'
+          ? `Preview only · ${currentTask || 'Order started'}`
+          : `Preview only · status set to ${status}`,
+        status,
+        status === 'working' ? 'order' : 'status',
+      );
       return false;
     } finally {
       setSubmitting(false);
@@ -714,6 +826,8 @@ export default function DigitalOffice() {
   };
 
   const activeCount = agents.filter((agent) => agent.status === 'working').length;
+  const idleCount = agents.filter((agent) => agent.status === 'idle').length;
+  const utilization = agents.length ? Math.round((activeCount / agents.length) * 100) : 0;
   const updatedTime = agents.reduce((latest, agent) => (
     agent.updated_at > latest ? agent.updated_at : latest
   ), '');
@@ -891,81 +1005,180 @@ export default function DigitalOffice() {
         {floorFallbackMessage && <div className="office-floor-fallback" role="status">{floorFallbackMessage}</div>}
       </div>
 
-      <div className="office-control-panel">
-        <div className="office-command-header">
-          <div className="office-control-copy">
-            <span className="office-control-icon"><Activity size={16} /></span>
-            <div>
-              <strong>Command Panel</strong>
-              <small>Issue an order or set a quick state for the selected agent.</small>
+      <div className="office-deck-grid">
+        <section className="office-command-panel office-glass-panel" aria-label="Agent command deck">
+          <div className="office-command-header">
+            <div className="office-control-copy">
+              <span className="office-control-icon"><Activity size={16} /></span>
+              <div>
+                <strong>Command deck</strong>
+                <small>Send a focused order to any specialist.</small>
+              </div>
+            </div>
+            <div className="office-selected-agent">
+              <span>SELECTED AGENT</span>
+              <strong>{selectedAgent}</strong>
+              <span className={`office-status-pill office-status-pill--${selectedAgentState?.status || 'idle'}`}>
+                <i />{selectedAgentState?.status || 'idle'}
+              </span>
             </div>
           </div>
-          <div className="office-selected-agent">
-            <span>SELECTED AGENT</span>
-            <strong>{selectedAgent}</strong>
-            <span className={`office-status-pill office-status-pill--${selectedAgentState?.status || 'idle'}`}>
-              <i />{selectedAgentState?.status || 'idle'}
-            </span>
-          </div>
-        </div>
-        <div className="office-command-entry">
-          <label className="office-select-wrap">
-            <span>AGENT</span>
-            <select value={selectedAgent} onChange={(event) => handleSelectAgent(event.target.value as AgentName)}>
-              {AGENT_NAMES.map((name) => <option key={name}>{name}</option>)}
-            </select>
-          </label>
-          <label className="office-task-wrap">
-            <span>ORDER</span>
-            <input
-              value={task}
-              onChange={(event) => setTask(event.target.value.slice(0, 500))}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing) handleSendOrder();
-              }}
-              placeholder="Write an order for this agent…"
-              maxLength={500}
-            />
-          </label>
-          <button
-            type="button"
-            className="office-send-order"
-            onClick={handleSendOrder}
-            disabled={submitting || !task.trim()}
-          >
-            <Send size={13} /> {submitting ? 'SENDING…' : 'SEND ORDER'}
-          </button>
-        </div>
-        <div className="office-command-footer">
-          <div className="office-control-actions" aria-label="Quick agent states">
-            <button type="button" className="office-action office-action--idle" onClick={() => void simulateStatus('idle')} disabled={submitting}>
-              <Sofa size={12} /> Idle
-            </button>
-            <button type="button" className="office-action office-action--done" onClick={() => void simulateStatus('done')} disabled={submitting}>
-              <Check size={13} /> Done
-            </button>
-            <button type="button" className="office-action office-action--error" onClick={() => void simulateStatus('error')} disabled={submitting}>
-              <span>!</span> Error
-            </button>
-          </div>
-          <div className="office-command-tools">
-            <button type="button" className="office-action office-action--utility" onClick={() => void handleCopyPrompt()}>
-              <Copy size={12} /> Copy Copilot Prompt
-            </button>
+          <div className="office-command-entry">
+            <label className="office-select-wrap">
+              <span>AGENT</span>
+              <select value={selectedAgent} onChange={(event) => handleSelectAgent(event.target.value as AgentName)}>
+                {AGENT_NAMES.map((name) => <option key={name}>{name}</option>)}
+              </select>
+            </label>
+            <label className="office-task-wrap">
+              <span>ORDER</span>
+              <input
+                value={task}
+                onChange={(event) => setTask(event.target.value.slice(0, 500))}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) handleSendOrder();
+                }}
+                placeholder="Write an order for this agent…"
+                maxLength={500}
+              />
+            </label>
             <button
               type="button"
-              className="office-action office-action--utility"
-              onClick={handleVoiceToggle}
-              disabled={!voiceAvailable}
-              aria-pressed={voiceEnabled}
-              aria-label={voiceEnabled ? 'Turn voice confirmations off' : 'Turn voice confirmations on'}
+              className="office-send-order"
+              onClick={handleSendOrder}
+              disabled={submitting || !task.trim()}
             >
-              {voiceEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
-              Voice {voiceEnabled ? 'On' : 'Off'}
+              <Send size={13} /> {submitting ? 'SENDING…' : 'SEND ORDER'}
             </button>
           </div>
-        </div>
-        {commandNotice && <div className="office-command-notice" role="status">{commandNotice}</div>}
+          <div className="office-role-presets" role="group" aria-label={`${selectedAgent} order presets`}>
+            <span>QUICK ORDERS</span>
+            <div>
+              {ORDER_PRESETS[selectedAgent].map((preset) => (
+                <button
+                  type="button"
+                  key={preset.label}
+                  onClick={() => setTask(preset.order)}
+                  title={preset.order}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="office-command-footer">
+            <div className="office-control-actions" aria-label="Quick agent states">
+              <button type="button" className="office-action office-action--idle" onClick={() => void simulateStatus('idle')} disabled={submitting}>
+                <Sofa size={12} /> Idle
+              </button>
+              <button type="button" className="office-action office-action--done" onClick={() => void simulateStatus('done')} disabled={submitting}>
+                <Check size={13} /> Done
+              </button>
+              <button type="button" className="office-action office-action--error" onClick={() => void simulateStatus('error')} disabled={submitting}>
+                <span>!</span> Error
+              </button>
+            </div>
+            <div className="office-command-tools">
+              <button type="button" className="office-action office-action--utility" onClick={() => void handleCopyPrompt()}>
+                <Copy size={12} /> Copy Copilot Prompt
+              </button>
+              <button
+                type="button"
+                className="office-action office-action--utility"
+                onClick={handleVoiceToggle}
+                disabled={!voiceAvailable}
+                aria-pressed={voiceEnabled}
+                aria-label={voiceEnabled ? 'Turn voice confirmations off' : 'Turn voice confirmations on'}
+              >
+                {voiceEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
+                Voice {voiceEnabled ? 'On' : 'Off'}
+              </button>
+            </div>
+          </div>
+          {commandNotice && <div className="office-command-notice" role="status">{commandNotice}</div>}
+        </section>
+
+        <aside className="office-analytics-panel office-glass-panel" aria-label="Studio analytics and telemetry">
+          <header className="office-analytics-header">
+            <div>
+              <span className="office-analytics-eyebrow">STUDIO TELEMETRY</span>
+              <h3>Live analytics</h3>
+            </div>
+            <span className={`office-telemetry-state${apiConnected ? ' is-live' : ''}`}>
+              <i /> {apiConnected ? 'LIVE' : 'RECONNECTING'}
+            </span>
+          </header>
+
+          <div className="office-utilization">
+            <div className="office-utilization-copy">
+              <span>Fleet utilization</span>
+              <strong>{utilization}<small>%</small></strong>
+            </div>
+            <div
+              className="office-utilization-track"
+              role="progressbar"
+              aria-label="Working agent utilization"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={utilization}
+            >
+              <span style={{ width: `${utilization}%` }} />
+            </div>
+            <div className="office-utilization-legend">
+              <span><i className="is-working" /> {activeCount} working</span>
+              <span><i className="is-idle" /> {idleCount} idle</span>
+              <span>{agents.length} total</span>
+            </div>
+          </div>
+
+          <div className="office-telemetry-list" aria-label="Agent status freshness">
+            {agents.map((agent, index) => (
+              <div className="office-telemetry-row" key={agent.agent_name}>
+                <span className={`office-agent-avatar office-agent-avatar--${index}`} />
+                <strong>{agent.agent_name}</strong>
+                <span className={`office-status-pill office-status-pill--${agent.status}`}>
+                  <i />{agent.status}
+                </span>
+                <time dateTime={agent.updated_at}>{formatFreshness(agent.updated_at, now)}</time>
+              </div>
+            ))}
+          </div>
+
+          <div className="office-active-tasks">
+            <span>ACTIVE TASKS</span>
+            {agents.filter((agent) => agent.status === 'working').length ? (
+              agents.filter((agent) => agent.status === 'working').map((agent) => (
+                <p key={agent.agent_name}>
+                  <strong>{agent.agent_name}</strong>
+                  {agent.current_task || 'Working without a task description'}
+                </p>
+              ))
+            ) : (
+              <p className="office-empty-note">No active orders right now.</p>
+            )}
+          </div>
+
+          <div className="office-activity-section">
+            <div className="office-activity-heading">
+              <span>LIVE ACTIVITY</span>
+              <small>{activityLog.length} recent updates</small>
+            </div>
+            <ol className="office-activity-log" aria-label="Recent agent activity">
+              {activityLog.length ? activityLog.map((item) => (
+                <li key={item.id}>
+                  <span className={`office-activity-indicator office-activity-indicator--${item.status}`} />
+                  <div>
+                    <strong>{item.agent_name}</strong>
+                    <p>{item.detail}</p>
+                  </div>
+                  <time dateTime={item.timestamp}>{new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+                </li>
+              )) : (
+                <li className="office-activity-empty">Waiting for agent activity…</li>
+              )}
+            </ol>
+          </div>
+        </aside>
       </div>
       <div className={`office-sync-note${syncMessage ? ' office-sync-note--warning' : ''}`}>
         {apiConnected ? <Wifi size={13} /> : <WifiOff size={13} />}

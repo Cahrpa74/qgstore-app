@@ -1,10 +1,34 @@
 .digital-office {
-  --office-ink: #e7eee8;
-  --office-muted: #829398;
+  --office-ink: #f2f1ed;
+  --office-muted: #a3a5ad;
   --office-mint: #68e0bd;
-  --office-border: rgba(149, 194, 179, 0.14);
+  --office-red: #C8102E;
+  --office-gold: #D4AF37;
+  --office-border: rgba(239, 241, 247, 0.15);
+  position: relative;
+  isolation: isolate;
+  padding: clamp(14px, 2.2vw, 28px);
+  border: 1px solid rgba(239, 241, 247, 0.1);
+  border-radius: 26px;
+  background:
+    radial-gradient(ellipse at 7% 3%, rgba(200, 16, 46, 0.2), transparent 34%),
+    radial-gradient(ellipse at 93% 15%, rgba(212, 175, 55, 0.12), transparent 30%),
+    linear-gradient(145deg, #171922 0%, #0e1017 48%, #080a0f 100%);
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.48), inset 0 1px rgba(255, 255, 255, 0.12);
   color: var(--office-ink);
-  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  font-family: "Inter", "SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.digital-office::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    linear-gradient(125deg, rgba(255, 255, 255, 0.035), transparent 36%),
+    radial-gradient(ellipse at 50% 110%, rgba(85, 100, 126, 0.1), transparent 55%);
+  content: "";
+  pointer-events: none;
 }
 
 .office-heading {
@@ -46,7 +70,7 @@
 }
 
 .office-heading h2 em {
-  color: #8be0bd;
+  color: var(--office-gold);
   font-weight: 400;
 }
 
@@ -140,11 +164,11 @@
 }
 
 .office-agent-avatar--2 {
-  background: #9a82dd;
+  background: #5362a4;
 }
 
 .office-agent-avatar--3 {
-  background: #5489c9;
+  background: #c8102e;
 }
 
 .office-chip-name {
@@ -173,18 +197,18 @@
 }
 
 .office-status-pill--working {
-  color: #69e4c0;
-  border-color: rgba(105, 228, 192, 0.24);
+  color: #85dec0;
+  border-color: rgba(105, 228, 192, 0.32);
 }
 
 .office-status-pill--error {
-  color: #ff7772;
-  border-color: rgba(255, 119, 114, 0.24);
+  color: #ff8994;
+  border-color: rgba(255, 119, 114, 0.32);
 }
 
 .office-status-pill--done {
-  color: #b6e895;
-  border-color: rgba(182, 232, 149, 0.24);
+  color: #ecd579;
+  border-color: rgba(212, 175, 55, 0.32);
 }
 
 .office-overview-count {
@@ -198,7 +222,7 @@
 }
 
 .office-overview-count b {
-  color: #7ce4c3;
+  color: var(--office-gold);
   font-size: 20px;
   font-weight: 500;
 }
@@ -1045,5 +1069,596 @@
 
   .office-auth-card {
     padding: 26px 22px;
+  }
+}
+
+.digital-office .office-live-state,
+.digital-office .office-overview,
+.digital-office .office-room-frame,
+.office-glass-panel {
+  border-color: rgba(235, 239, 248, 0.14);
+  background-color: rgba(20, 23, 32, 0.58);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow:
+    inset 0 1px rgba(255, 255, 255, 0.16),
+    0 16px 42px rgba(0, 0, 0, 0.28);
+}
+
+.digital-office .office-overview {
+  background-image: linear-gradient(110deg, rgba(42, 43, 55, 0.78), rgba(15, 17, 25, 0.76));
+}
+
+.digital-office .office-room-frame {
+  border-radius: 20px;
+  background-color: rgba(12, 15, 23, 0.76);
+}
+
+.digital-office .office-room-topline,
+.digital-office .office-room-bottomline {
+  background: rgba(13, 15, 22, 0.7);
+  color: #b6b8bf;
+}
+
+.digital-office .office-room-topline {
+  border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+
+.digital-office .office-room-bottomline {
+  border-top-color: rgba(255, 255, 255, 0.09);
+}
+
+.digital-office .office-room-topline svg,
+.digital-office .office-room-bottomline svg,
+.digital-office .office-overview-label svg {
+  color: var(--office-gold);
+}
+
+.digital-office .office-room-bottomline .office-updated {
+  color: #a7a9b0;
+}
+
+.digital-office .office-floor-toggle {
+  border-color: rgba(255, 255, 255, 0.13);
+  background: rgba(8, 10, 15, 0.65);
+}
+
+.digital-office .office-floor-toggle button[aria-pressed="true"],
+.digital-office .office-camera-presets button[aria-pressed="true"] {
+  background: rgba(200, 16, 46, 0.24);
+  color: #ffe8d9;
+  box-shadow: inset 0 0 0 1px rgba(212, 175, 55, 0.34);
+}
+
+.digital-office .office-floor-reset,
+.digital-office .office-camera-presets {
+  border-color: rgba(212, 175, 55, 0.25);
+  background: rgba(19, 17, 20, 0.62);
+  color: #e3d49a;
+}
+
+.digital-office .office-floor-reset:hover,
+.digital-office .office-camera-presets button:hover {
+  border-color: rgba(212, 175, 55, 0.6);
+  color: #ffe7a0;
+}
+
+.digital-office .office-3d-stage {
+  background:
+    radial-gradient(ellipse at 18% 70%, rgba(200, 16, 46, 0.11), transparent 38%),
+    radial-gradient(ellipse at 84% 16%, rgba(212, 175, 55, 0.1), transparent 36%),
+    #090b11;
+}
+
+.digital-office .office-deck-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(330px, 0.85fr);
+  align-items: stretch;
+  gap: 14px;
+}
+
+.digital-office .office-command-panel,
+.digital-office .office-analytics-panel {
+  min-width: 0;
+  padding: clamp(14px, 1.8vw, 22px);
+  border: 1px solid rgba(238, 241, 250, 0.14);
+  border-radius: 19px;
+  background:
+    linear-gradient(145deg, rgba(35, 37, 48, 0.66), rgba(13, 15, 22, 0.74)),
+    radial-gradient(ellipse at 0% 0%, rgba(200, 16, 46, 0.1), transparent 55%);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow:
+    inset 0 1px rgba(255, 255, 255, 0.17),
+    0 18px 48px rgba(0, 0, 0, 0.3);
+}
+
+.digital-office .office-command-panel {
+  display: flex;
+  align-self: start;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 17px;
+}
+
+.digital-office .office-command-header {
+  align-items: center;
+  gap: 16px;
+}
+
+.digital-office .office-control-icon {
+  border-color: rgba(200, 16, 46, 0.44);
+  background: rgba(200, 16, 46, 0.15);
+  color: #efb451;
+  box-shadow: 0 0 24px rgba(200, 16, 46, 0.15);
+}
+
+.digital-office .office-control-copy strong {
+  color: #faf6ed;
+  font: 600 14px/1.2 "Inter", sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.digital-office .office-control-copy small {
+  color: #a6a8b0;
+  font: 11px/1.4 "Inter", sans-serif;
+}
+
+.digital-office .office-selected-agent > span:first-child,
+.digital-office .office-select-wrap > span,
+.digital-office .office-task-wrap > span,
+.digital-office .office-role-presets > span {
+  color: #c0b58a;
+  font-size: 8px;
+  letter-spacing: 0.14em;
+}
+
+.digital-office .office-selected-agent > strong {
+  color: #f4eee4;
+  font: 600 11px "Inter", sans-serif;
+}
+
+.digital-office .office-command-entry {
+  gap: 10px;
+}
+
+.digital-office .office-select-wrap select,
+.digital-office .office-task-wrap input {
+  border-color: rgba(234, 237, 247, 0.15);
+  border-radius: 10px;
+  background: rgba(7, 9, 14, 0.7);
+  color: #f3f1ed;
+  font: 11px "Inter", sans-serif;
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.045);
+}
+
+.digital-office .office-task-wrap input::placeholder {
+  color: #898b94;
+}
+
+.digital-office .office-select-wrap select:focus,
+.digital-office .office-task-wrap input:focus {
+  border-color: rgba(212, 175, 55, 0.68);
+  box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.1);
+}
+
+.digital-office .office-send-order {
+  min-height: 38px;
+  border-color: rgba(237, 171, 82, 0.64);
+  border-radius: 10px;
+  background: linear-gradient(135deg, #c8102e, #8e0d23);
+  color: #fff5e7;
+  font-size: 9px;
+  box-shadow: 0 7px 22px rgba(200, 16, 46, 0.24), inset 0 1px rgba(255, 255, 255, 0.17);
+}
+
+.digital-office .office-send-order:hover:not(:disabled) {
+  border-color: #e5c665;
+  background: linear-gradient(135deg, #df183a, #a20f2a);
+}
+
+.digital-office .office-role-presets {
+  display: grid;
+  gap: 8px;
+}
+
+.digital-office .office-role-presets > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.digital-office .office-role-presets button {
+  min-height: 27px;
+  padding: 0 10px;
+  border: 1px solid rgba(212, 175, 55, 0.23);
+  border-radius: 999px;
+  background: rgba(212, 175, 55, 0.07);
+  color: #e0d29d;
+  cursor: pointer;
+  font: 9px "Inter", sans-serif;
+  transition: background 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+
+.digital-office .office-role-presets button:hover {
+  transform: translateY(-1px);
+  border-color: rgba(212, 175, 55, 0.58);
+  background: rgba(200, 16, 46, 0.2);
+  color: #fff0d0;
+}
+
+.digital-office .office-action {
+  border-color: rgba(236, 239, 247, 0.13);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.055);
+  color: #d3d4d8;
+  font-family: "Inter", sans-serif;
+}
+
+.digital-office .office-action--done {
+  color: #d2e8b0;
+}
+
+.digital-office .office-action--error:hover:not(:disabled) {
+  border-color: rgba(200, 16, 46, 0.58);
+  color: #ff9a9f;
+}
+
+.digital-office .office-command-notice {
+  color: #e9d284;
+  font: 11px "Inter", sans-serif;
+}
+
+.digital-office .office-analytics-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: hidden;
+}
+
+.digital-office .office-analytics-header,
+.digital-office .office-utilization-copy,
+.digital-office .office-activity-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.digital-office .office-analytics-eyebrow,
+.digital-office .office-activity-heading > span,
+.digital-office .office-active-tasks > span {
+  color: #c3ad70;
+  font: 8px "JetBrains Mono", Consolas, monospace;
+  letter-spacing: 0.15em;
+}
+
+.digital-office .office-analytics-header h3 {
+  margin: 5px 0 0;
+  color: #f5f2eb;
+  font: 500 19px/1.1 "Inter", sans-serif;
+  letter-spacing: -0.035em;
+}
+
+.digital-office .office-telemetry-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  border: 1px solid rgba(212, 175, 55, 0.2);
+  border-radius: 99px;
+  color: #b9a875;
+  font: 8px "JetBrains Mono", Consolas, monospace;
+}
+
+.digital-office .office-telemetry-state i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #c5a348;
+  box-shadow: 0 0 10px rgba(212, 175, 55, 0.55);
+}
+
+.digital-office .office-telemetry-state.is-live {
+  border-color: rgba(104, 224, 189, 0.25);
+  color: #9ce4cb;
+}
+
+.digital-office .office-telemetry-state.is-live i {
+  background: #68e0bd;
+  box-shadow: 0 0 10px rgba(104, 224, 189, 0.6);
+}
+
+.digital-office .office-utilization {
+  display: grid;
+  gap: 9px;
+  padding: 12px 13px;
+  border: 1px solid rgba(255, 255, 255, 0.095);
+  border-radius: 13px;
+  background: linear-gradient(110deg, rgba(200, 16, 46, 0.12), rgba(212, 175, 55, 0.045), rgba(255, 255, 255, 0.025));
+}
+
+.digital-office .office-utilization-copy > span {
+  color: #c2c2c5;
+  font: 10px "Inter", sans-serif;
+}
+
+.digital-office .office-utilization-copy > strong {
+  color: #f0d47a;
+  font: 600 21px/1 "Inter", sans-serif;
+}
+
+.digital-office .office-utilization-copy > strong small {
+  margin-left: 2px;
+  font-size: 11px;
+}
+
+.digital-office .office-utilization-track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.digital-office .office-utilization-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #c8102e, #e0b743 80%, #f5d875);
+  box-shadow: 0 0 14px rgba(212, 175, 55, 0.42);
+  transition: width 350ms ease;
+}
+
+.digital-office .office-utilization-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  color: #a6a8b0;
+  font: 9px "Inter", sans-serif;
+}
+
+.digital-office .office-utilization-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.digital-office .office-utilization-legend i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.digital-office .office-utilization-legend i.is-working {
+  background: #68e0bd;
+}
+
+.digital-office .office-utilization-legend i.is-idle {
+  background: #858994;
+}
+
+.digital-office .office-telemetry-list {
+  display: grid;
+  gap: 3px;
+}
+
+.digital-office .office-telemetry-row {
+  display: grid;
+  grid-template-columns: 8px minmax(90px, 1fr) auto minmax(52px, auto);
+  align-items: center;
+  gap: 8px;
+  min-height: 33px;
+  padding: 3px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+}
+
+.digital-office .office-telemetry-row > strong {
+  overflow: hidden;
+  color: #e0e0e2;
+  font: 500 9px "Inter", sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.digital-office .office-telemetry-row > time {
+  color: #9a9ba3;
+  font: 8px "JetBrains Mono", Consolas, monospace;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.digital-office .office-telemetry-row .office-status-pill {
+  padding: 3px 6px;
+  font-size: 7px;
+}
+
+.digital-office .office-active-tasks {
+  display: grid;
+  gap: 6px;
+  max-height: 102px;
+  overflow: auto;
+  padding: 1px 2px;
+}
+
+.digital-office .office-active-tasks p {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  color: #b7b8bd;
+  font: 9px/1.45 "Inter", sans-serif;
+}
+
+.digital-office .office-active-tasks p strong {
+  color: #e5cd7a;
+  font-size: 8px;
+  font-weight: 600;
+}
+
+.digital-office .office-active-tasks p.office-empty-note {
+  color: #85878f;
+}
+
+.digital-office .office-activity-section {
+  display: flex;
+  min-height: 140px;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.digital-office .office-activity-heading > small {
+  color: #8e9098;
+  font: 8px "Inter", sans-serif;
+}
+
+.digital-office .office-activity-log {
+  display: flex;
+  min-height: 92px;
+  max-height: 176px;
+  flex-direction: column;
+  gap: 3px;
+  overflow: auto;
+  margin: 0;
+  padding: 0 5px 0 0;
+  list-style: none;
+  scrollbar-color: rgba(212, 175, 55, 0.38) rgba(255, 255, 255, 0.04);
+  scrollbar-width: thin;
+}
+
+.digital-office .office-activity-log li {
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.055);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.digital-office .office-activity-log li > div {
+  min-width: 0;
+}
+
+.digital-office .office-activity-indicator {
+  width: 6px;
+  height: 6px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: #9a9ba3;
+}
+
+.digital-office .office-activity-indicator--working {
+  background: #68e0bd;
+  box-shadow: 0 0 8px rgba(104, 224, 189, 0.45);
+}
+
+.digital-office .office-activity-indicator--error {
+  background: #f36572;
+}
+
+.digital-office .office-activity-indicator--done {
+  background: #d4af37;
+}
+
+.digital-office .office-activity-log li strong {
+  display: block;
+  color: #dedee2;
+  font: 500 8px "Inter", sans-serif;
+}
+
+.digital-office .office-activity-log li p {
+  overflow: hidden;
+  margin: 3px 0 0;
+  color: #a7a8af;
+  font: 9px/1.4 "Inter", sans-serif;
+  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+}
+
+.digital-office .office-activity-log li time {
+  color: #81838c;
+  font: 8px "JetBrains Mono", Consolas, monospace;
+  white-space: nowrap;
+}
+
+.digital-office .office-activity-log li.office-activity-empty {
+  display: block;
+  color: #8e9098;
+  font: 9px "Inter", sans-serif;
+}
+
+.office-auth-shell {
+  border-color: rgba(255, 255, 255, 0.13);
+  background:
+    radial-gradient(ellipse at 12% 18%, rgba(200, 16, 46, 0.22), transparent 39%),
+    radial-gradient(ellipse at 84% 82%, rgba(212, 175, 55, 0.12), transparent 38%),
+    linear-gradient(145deg, #171922, #080a0f);
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.42), inset 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.office-auth-card {
+  border-color: rgba(239, 241, 247, 0.17);
+  background: linear-gradient(145deg, rgba(37, 37, 47, 0.78), rgba(13, 15, 22, 0.86));
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.48), inset 0 1px rgba(255, 255, 255, 0.16);
+}
+
+.office-auth-mark,
+.office-login-submit {
+  border-color: rgba(212, 175, 55, 0.4);
+  background: linear-gradient(135deg, rgba(200, 16, 46, 0.78), rgba(108, 16, 32, 0.86));
+  color: #fff2d6;
+}
+
+.office-auth-card h2 em {
+  color: #e1c25f;
+}
+
+@media (max-width: 1000px) {
+  .digital-office .office-deck-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .digital-office {
+    padding: 12px;
+    border-radius: 20px;
+  }
+
+  .digital-office .office-command-panel,
+  .digital-office .office-analytics-panel {
+    padding: 14px;
+    border-radius: 16px;
+  }
+
+  .digital-office .office-command-entry {
+    align-items: stretch;
+  }
+
+  .digital-office .office-role-presets > div {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 2px 2px 5px;
+    scrollbar-width: thin;
+  }
+
+  .digital-office .office-role-presets button {
+    flex: 0 0 auto;
+  }
+
+  .digital-office .office-telemetry-row {
+    grid-template-columns: 7px minmax(72px, 1fr) auto minmax(48px, auto);
+    gap: 6px;
+  }
+
+  .digital-office .office-telemetry-row > strong {
+    font-size: 8px;
+  }
+
+  .digital-office .office-activity-log {
+    max-height: 150px;
   }
 }
