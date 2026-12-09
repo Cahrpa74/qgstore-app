@@ -19,7 +19,9 @@ values
   ('Security & Deploy', 'idle', ''),
   ('UI & 3D Designer', 'idle', ''),
   ('AI Architect & Scout', 'idle', ''),
-  ('Booking & Ops Agent', 'idle', '')
+  ('Booking & Ops Agent', 'idle', ''),
+  ('Pricing & Hotel Analyst', 'idle', ''),
+  ('Client Closer & Follow-Up', 'idle', '')
 on conflict (agent_name) do nothing;
 
 do $$

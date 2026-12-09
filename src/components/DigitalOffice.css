@@ -118,6 +118,7 @@
 
 .office-overview {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-height: 57px;
@@ -179,6 +180,16 @@
 .office-agent-avatar--5 {
   background: #bd7045;
   box-shadow: 0 0 10px rgba(189, 112, 69, 0.3);
+}
+
+.office-agent-avatar--6 {
+  background: #bd8b38;
+  box-shadow: 0 0 10px rgba(189, 139, 56, 0.3);
+}
+
+.office-agent-avatar--7 {
+  background: #416d91;
+  box-shadow: 0 0 10px rgba(65, 109, 145, 0.3);
 }
 
 .office-chip-name {
@@ -1785,12 +1796,48 @@
   letter-spacing: 0;
 }
 
-.digital-office .office-chat-message p {
-  margin: 7px 0 0;
+.digital-office .office-chat-message-content {
+  display: grid;
+  gap: 7px;
+  margin-top: 7px;
+}
+
+.digital-office .office-chat-message-content p {
+  margin: 0;
   color: #e6e5e2;
   font: 11px/1.65 "Inter", sans-serif;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.digital-office .office-chat-message-content h4 {
+  margin: 3px 0 0;
+  color: #f0d477;
+  font: 600 12px/1.4 "Inter", sans-serif;
+}
+
+.digital-office .office-chat-message-content ul,
+.digital-office .office-chat-message-content ol {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding-left: 19px;
+  color: #e6e5e2;
+  font: 11px/1.6 "Inter", sans-serif;
+}
+
+.digital-office .office-chat-message-content li {
+  padding-left: 2px;
+  overflow-wrap: anywhere;
+}
+
+.digital-office .office-chat-message-content li::marker {
+  color: #d7b953;
+}
+
+.digital-office .office-chat-message-content strong {
+  color: #fff3d4;
+  font-weight: 650;
 }
 
 .digital-office .office-chat-empty {

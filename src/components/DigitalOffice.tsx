@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, FormEvent } from 'react';
+import type { ChangeEvent, FormEvent, ReactNode } from 'react';
 import { Activity, AlertTriangle, CalendarDays, Check, Coffee, Copy, FileUp, Link, LockKeyhole, LogOut, MapPin, Monitor, Plus, Radio, RefreshCw, RotateCcw, Send, Sofa, Sprout, Trash2, Volume2, VolumeX, Wifi, WifiOff, X } from 'lucide-react';
 import './DigitalOffice.css';
 
@@ -9,7 +9,9 @@ type AgentName =
   | 'Security & Deploy'
   | 'UI & 3D Designer'
   | 'AI Architect & Scout'
-  | 'Booking & Ops Agent';
+  | 'Booking & Ops Agent'
+  | 'Pricing & Hotel Analyst'
+  | 'Client Closer & Follow-Up';
 type AgentStatus = 'idle' | 'working' | 'error' | 'done';
 type CameraPreset = 'overview' | 'desks' | 'lounge';
 
@@ -77,10 +79,11 @@ interface OfficeIntegrationFlags {
 type ShowFilter = 'all' | 'unworked' | 'alarm' | 'cancellation' | 'mailshake';
 
 const SCENE_WIDTH = 1600;
-const SCENE_HEIGHT = 560;
+const SCENE_HEIGHT = 720;
 const DigitalOffice3D = lazy(() => import('./DigitalOffice3D'));
-const DESK_XS = [165, 419, 673, 927, 1181, 1435];
-const LOUNGE_XS = [160, 416, 672, 928, 1184, 1440];
+const DESK_XS = [220, 606, 994, 1380, 220, 606, 994, 1380];
+const DESK_YS = [84, 84, 84, 84, 279, 279, 279, 279];
+const LOUNGE_XS = [140, 320, 500, 620, 985, 1100, 1210, 1430];
 const AGENT_NAMES: AgentName[] = [
   'App Builder',
   'Scraper & API',
@@ -88,6 +91,8 @@ const AGENT_NAMES: AgentName[] = [
   'UI & 3D Designer',
   'AI Architect & Scout',
   'Booking & Ops Agent',
+  'Pricing & Hotel Analyst',
+  'Client Closer & Follow-Up',
 ];
 const INITIAL_AGENTS: AgentState[] = AGENT_NAMES.map((agent_name) => ({
   agent_name,
@@ -103,6 +108,8 @@ const AVATARS = [
   { coat: '#5489c9', trim: '#a8d7ff', hair: '#26364c', skin: '#e8b494', accent: '#75c5ff' },
   { coat: '#438564', trim: '#c5e28d', hair: '#382d25', skin: '#c98567', accent: '#9bdd84' },
   { coat: '#bd7045', trim: '#f0c879', hair: '#342934', skin: '#e4ad85', accent: '#ffb46f' },
+  { coat: '#bd8b38', trim: '#f3d37d', hair: '#28242b', skin: '#d99c7d', accent: '#f0c75b' },
+  { coat: '#416d91', trim: '#9ac9da', hair: '#302b31', skin: '#e2ae90', accent: '#7fc7d6' },
 ];
 
 const STATUS_COLORS: Record<AgentStatus, string> = {
@@ -119,6 +126,8 @@ const AGENT_ROLES: Record<AgentName, string> = {
   'UI & 3D Designer': 'interface and 3D designer',
   'AI Architect & Scout': 'AI ecosystem architect and scout',
   'Booking & Ops Agent': 'trade-show booking and operations specialist',
+  'Pricing & Hotel Analyst': 'trade-show pricing and hotel analyst',
+  'Client Closer & Follow-Up': 'client closing and follow-up specialist',
 };
 
 const VOICE_PROFILES: Record<AgentName, { pitch: number; rate: number }> = {
@@ -128,6 +137,8 @@ const VOICE_PROFILES: Record<AgentName, { pitch: number; rate: number }> = {
   'UI & 3D Designer': { pitch: 1.24, rate: 1.06 },
   'AI Architect & Scout': { pitch: 1.16, rate: 0.98 },
   'Booking & Ops Agent': { pitch: 0.88, rate: 1.14 },
+  'Pricing & Hotel Analyst': { pitch: 1.02, rate: 0.96 },
+  'Client Closer & Follow-Up': { pitch: 0.98, rate: 1.08 },
 };
 
 const ORDER_PRESETS: Record<AgentName, Array<{ label: string; order: string }>> = {
@@ -161,6 +172,16 @@ const ORDER_PRESETS: Record<AgentName, Array<{ label: string; order: string }>> 
     { label: 'Compare hotels', order: 'Compare the supplied Con and TBO hotel pricing sheets, including price, terms, and TBO/Travellanda free-cancellation deadlines. Cite the source rows and do not book.' },
     { label: 'Draft outreach', order: 'Prepare a Mailshake follow-up or SignNow booking-template draft for review. Do not send, sign, or submit anything without explicit user approval.' },
   ],
+  'Pricing & Hotel Analyst': [
+    { label: 'Top 3 hotels', order: 'Compare the supplied Conv/Contract, TBO, and Travellanda hotel rates for this show. Rank the best three using nightly rate, distance to venue, and quote spread; cite values and flag missing terms.' },
+    { label: 'Compare rates', order: 'Compare the available Conv/Contract, TBO, and Travellanda rates from the parsed sheet. Identify the lowest supplied nightly quote and any missing columns without inventing availability.' },
+    { label: 'Check distance', order: 'Rank hotel offers by distance to the show venue while comparing their supplied nightly rates. Note source gaps and cancellation terms that still need confirmation.' },
+  ],
+  'Client Closer & Follow-Up': [
+    { label: 'Draft reply', order: 'Draft a tailored follow-up using the supplied Mailshake reply and show record. Keep it as a draft; do not send anything.' },
+    { label: 'Closing checklist', order: 'Prepare a closing checklist for the matched show, including Mailshake status, hotel rate, TBO/Travellanda cancellation deadline, and SignNow status.' },
+    { label: 'Prepare booking', order: 'Prepare a client-ready booking follow-up and identify the SignNow link and cancellation cutoff for review. Do not send, sign, or book.' },
+  ],
 };
 
 const AGENT_BADGES: Record<AgentName, string> = {
@@ -170,6 +191,8 @@ const AGENT_BADGES: Record<AgentName, string> = {
   'UI & 3D Designer': '3D',
   'AI Architect & Scout': 'AI',
   'Booking & Ops Agent': 'OPS',
+  'Pricing & Hotel Analyst': 'RATE',
+  'Client Closer & Follow-Up': 'CLOSE',
 };
 
 function formatFreshness(updatedAt: string, now: number) {
@@ -190,6 +213,72 @@ function isAgentName(value: unknown): value is AgentName {
 
 function isAgentStatus(value: unknown): value is AgentStatus {
   return value === 'idle' || value === 'working' || value === 'error' || value === 'done';
+}
+
+function renderChatInline(text: string, keyPrefix: string): ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*)/g).filter(Boolean).map((part, index) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return <strong key={`${keyPrefix}-${index}`}>{part.slice(2, -2)}</strong>;
+    }
+    return <span key={`${keyPrefix}-${index}`}>{part}</span>;
+  });
+}
+
+function renderChatMarkdown(content: string): ReactNode[] {
+  const blocks: ReactNode[] = [];
+  let paragraph: string[] = [];
+  let listType: 'ordered' | 'unordered' | null = null;
+  let listItems: string[] = [];
+  let blockKey = 0;
+
+  const flushParagraph = () => {
+    if (!paragraph.length) return;
+    blocks.push(<p key={`paragraph-${blockKey++}`}>{renderChatInline(paragraph.join(' '), `paragraph-${blockKey}`)}</p>);
+    paragraph = [];
+  };
+  const flushList = () => {
+    if (!listItems.length || !listType) return;
+    const List = listType === 'ordered' ? 'ol' : 'ul';
+    blocks.push(
+      <List key={`list-${blockKey++}`}>
+        {listItems.map((item, index) => (
+          <li key={`list-item-${index}`}>{renderChatInline(item, `list-${blockKey}-${index}`)}</li>
+        ))}
+      </List>,
+    );
+    listItems = [];
+    listType = null;
+  };
+
+  content.split(/\r?\n/).forEach((line) => {
+    const heading = line.match(/^\s*###\s+(.+)$/);
+    const unorderedItem = line.match(/^\s*[-*]\s+(.+)$/);
+    const orderedItem = line.match(/^\s*\d+\.\s+(.+)$/);
+    if (heading) {
+      flushParagraph();
+      flushList();
+      blocks.push(<h4 key={`heading-${blockKey++}`}>{renderChatInline(heading[1], `heading-${blockKey}`)}</h4>);
+      return;
+    }
+    if (unorderedItem || orderedItem) {
+      flushParagraph();
+      const nextType = orderedItem ? 'ordered' : 'unordered';
+      if (listType && listType !== nextType) flushList();
+      listType = nextType;
+      listItems.push((orderedItem || unorderedItem)?.[1] || '');
+      return;
+    }
+    if (!line.trim()) {
+      flushParagraph();
+      flushList();
+      return;
+    }
+    flushList();
+    paragraph.push(line.trim());
+  });
+  flushParagraph();
+  flushList();
+  return blocks;
 }
 
 function normalizeAgentRows(value: unknown): AgentState[] {
@@ -263,7 +352,7 @@ function drawScene(ctx: CanvasRenderingContext2D, agents: AgentState[], position
   ctx.font = '10px monospace';
   ctx.fillStyle = '#80959b';
   ctx.textAlign = 'right';
-  ctx.fillText('NIGHT SHIFT · FLOOR 01', SCENE_WIDTH - 34, 30);
+  ctx.fillText('NIGHT SHIFT · 08 AGENTS', SCENE_WIDTH - 34, 30);
   ctx.textAlign = 'left';
 
   for (let x = 0; x < SCENE_WIDTH; x += 56) {
@@ -278,12 +367,12 @@ function drawScene(ctx: CanvasRenderingContext2D, agents: AgentState[], position
   ctx.strokeStyle = 'rgba(106, 154, 153, 0.14)';
   ctx.setLineDash([6, 8]);
   ctx.lineWidth = 1;
-  ctx.strokeRect(46, 74, 1508, 460);
+  ctx.strokeRect(46, 74, 1508, 622);
   ctx.setLineDash([]);
 
   agents.forEach((agent, index) => {
     const x = DESK_XS[index];
-    const y = 111;
+    const y = DESK_YS[index];
     const working = agent.status === 'working' || agent.status === 'done';
     const error = agent.status === 'error';
     const pulse = 0.45 + (Math.sin(time / 190) + 1) * 0.2;
@@ -362,65 +451,65 @@ function drawScene(ctx: CanvasRenderingContext2D, agents: AgentState[], position
   });
 
   ctx.fillStyle = 'rgba(16, 33, 37, 0.78)';
-  roundedRect(ctx, 60, 349, 1480, 156, 15);
+  roundedRect(ctx, 60, 492, 1480, 196, 15);
   ctx.fill();
   ctx.strokeStyle = 'rgba(92, 195, 165, 0.28)';
   ctx.lineWidth = 1;
-  roundedRect(ctx, 60, 349, 1480, 156, 15);
+  roundedRect(ctx, 60, 492, 1480, 196, 15);
   ctx.stroke();
   ctx.fillStyle = '#7edbc0';
   ctx.font = 'bold 10px monospace';
-  ctx.fillText('RESET LOUNGE', 82, 373);
+  ctx.fillText('RESET LOUNGE', 82, 518);
 
   ctx.fillStyle = '#33464c';
-  roundedRect(ctx, 650, 396, 300, 53, 8);
+  roundedRect(ctx, 650, 582, 300, 53, 8);
   ctx.fill();
   ctx.fillStyle = '#50646a';
-  roundedRect(ctx, 667, 382, 266, 32, 9);
+  roundedRect(ctx, 667, 568, 266, 32, 9);
   ctx.fill();
   ctx.fillStyle = '#182a30';
-  ctx.fillRect(670, 438, 9, 14);
-  ctx.fillRect(921, 438, 9, 14);
+  ctx.fillRect(670, 624, 9, 14);
+  ctx.fillRect(921, 624, 9, 14);
   ctx.fillStyle = '#809092';
-  ctx.fillRect(688, 427, 16, 4);
-  ctx.fillRect(895, 427, 16, 4);
+  ctx.fillRect(688, 613, 16, 4);
+  ctx.fillRect(895, 613, 16, 4);
   ctx.fillStyle = '#9dd7b3';
-  ctx.fillRect(701, 392, 4, 4);
-  ctx.fillRect(895, 392, 4, 4);
+  ctx.fillRect(701, 578, 4, 4);
+  ctx.fillRect(895, 578, 4, 4);
 
   ctx.fillStyle = '#26363d';
-  roundedRect(ctx, 1270, 383, 87, 94, 8);
+  roundedRect(ctx, 1270, 553, 87, 94, 8);
   ctx.fill();
   ctx.fillStyle = '#718287';
-  roundedRect(ctx, 1279, 374, 68, 34, 6);
+  roundedRect(ctx, 1279, 544, 68, 34, 6);
   ctx.fill();
   ctx.fillStyle = '#182328';
-  ctx.fillRect(1287, 379, 52, 22);
+  ctx.fillRect(1287, 549, 52, 22);
   ctx.fillStyle = '#75d9ba';
-  ctx.fillRect(1300, 384, 25, 4);
-  ctx.fillRect(1295, 398, 36, 5);
+  ctx.fillRect(1300, 554, 25, 4);
+  ctx.fillRect(1295, 568, 36, 5);
   ctx.fillStyle = '#d2ad71';
-  ctx.fillRect(1303, 420, 20, 21);
+  ctx.fillRect(1303, 590, 20, 21);
   ctx.fillStyle = '#f1d49b';
-  ctx.fillRect(1306, 423, 14, 14);
+  ctx.fillRect(1306, 593, 14, 14);
   ctx.fillStyle = '#42616a';
-  ctx.fillRect(1293, 442, 41, 5);
+  ctx.fillRect(1293, 612, 41, 5);
 
-  drawPlant(ctx, 112, 438, 1.15);
-  drawPlant(ctx, 1490, 429, 1.35);
-  drawPlant(ctx, 1532, 471, 0.78);
+  drawPlant(ctx, 112, 632, 1.15);
+  drawPlant(ctx, 1490, 619, 1.35);
+  drawPlant(ctx, 1532, 657, 0.78);
 
   ctx.fillStyle = '#8fa6a7';
   ctx.font = '9px monospace';
-  ctx.fillText('COFFEE / HYDRATE', 1268, 495);
-  ctx.fillText('RECHARGE', 770, 473);
+  ctx.fillText('COFFEE / HYDRATE', 1268, 673);
+  ctx.fillText('RECHARGE', 770, 648);
   ctx.fillStyle = '#53676c';
-  ctx.fillRect(1082, 384, 2, 95);
+  ctx.fillRect(1082, 554, 2, 95);
   ctx.fillStyle = '#aac8ba';
-  ctx.fillRect(1077, 379, 12, 4);
+  ctx.fillRect(1077, 549, 12, 4);
 
   agents.forEach((agent, index) => {
-    const current = positions.get(agent.agent_name) || { x: LOUNGE_XS[index], y: 430 };
+    const current = positions.get(agent.agent_name) || { x: LOUNGE_XS[index], y: 635 };
     const palette = AVATARS[index];
     const walk = agent.status === 'idle'
       ? Math.sin(time / 140 + index) * 1.5
@@ -519,6 +608,8 @@ export default function DigitalOffice() {
     'UI & 3D Designer': [],
     'AI Architect & Scout': [],
     'Booking & Ops Agent': [],
+    'Pricing & Hotel Analyst': [],
+    'Client Closer & Follow-Up': [],
   });
   const [chatDrafts, setChatDrafts] = useState<Record<AgentName, string>>({
     'App Builder': '',
@@ -527,6 +618,8 @@ export default function DigitalOffice() {
     'UI & 3D Designer': '',
     'AI Architect & Scout': '',
     'Booking & Ops Agent': '',
+    'Pricing & Hotel Analyst': '',
+    'Client Closer & Follow-Up': '',
   });
   const [chatSendingAgent, setChatSendingAgent] = useState<AgentName | null>(null);
   const [chatNotice, setChatNotice] = useState('');
@@ -627,6 +720,8 @@ export default function DigitalOffice() {
       'UI & 3D Designer': [],
       'AI Architect & Scout': [],
       'Booking & Ops Agent': [],
+      'Pricing & Hotel Analyst': [],
+      'Client Closer & Follow-Up': [],
     });
     setChatDrafts({
       'App Builder': '',
@@ -635,6 +730,8 @@ export default function DigitalOffice() {
       'UI & 3D Designer': '',
       'AI Architect & Scout': '',
       'Booking & Ops Agent': '',
+      'Pricing & Hotel Analyst': '',
+      'Client Closer & Follow-Up': '',
     });
     setChatNotice('');
     setChatError('');
@@ -756,7 +853,7 @@ export default function DigitalOffice() {
     if (!canvas || !container || !context) return undefined;
 
     const positions = new Map<AgentName, { x: number; y: number }>(
-      AGENT_NAMES.map((name, index) => [name, { x: LOUNGE_XS[index], y: 428 }]),
+      AGENT_NAMES.map((name, index) => [name, { x: LOUNGE_XS[index], y: 635 }]),
     );
     let frame = 0;
     let lastFrame = 0;
@@ -784,8 +881,8 @@ export default function DigitalOffice() {
         const position = positions.get(agent.agent_name);
         if (!position) return;
         const target = agent.status === 'idle'
-          ? { x: LOUNGE_XS[index], y: 421 }
-          : { x: DESK_XS[index], y: 263 };
+          ? { x: LOUNGE_XS[index], y: 635 }
+          : { x: DESK_XS[index], y: DESK_YS[index] + 152 };
         const step = Math.min(1, delta * 0.0022);
         position.x += (target.x - position.x) * step;
         position.y += (target.y - position.y) * step;
@@ -1421,7 +1518,7 @@ export default function DigitalOffice() {
             <canvas
               ref={canvasRef}
               className="office-canvas"
-              aria-label="Animated pixel-art office showing six agents at their desks or in the lounge"
+              aria-label="Animated pixel-art office showing eight agents at their desks or in the lounge"
             />
           ) : (
             <Suspense fallback={<div className="office-3d-loading" role="status">LOADING 3D FLOOR…</div>}>
@@ -1648,7 +1745,7 @@ export default function DigitalOffice() {
                   {new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </time>
               </div>
-              <p>{entry.content}</p>
+              <div className="office-chat-message-content">{renderChatMarkdown(entry.content)}</div>
             </article>
           )) : (
             <div className="office-chat-empty">

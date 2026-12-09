@@ -7,6 +7,7 @@ export interface HotelOption {
   distance: string;
   con_rate: number | null;
   tbo_rate: number | null;
+  travellanda_rate: number | null;
   exclusive_rate: number | null;
   regular_rate: number | null;
   nights: number | null;
@@ -27,6 +28,7 @@ export interface ParsedShowPricing {
   hotel_distance: string;
   con_rate: number | null;
   tbo_rate: number | null;
+  travellanda_rate: number | null;
   exclusive_rate: number | null;
   regular_rate: number | null;
   hotel_options: HotelOption[];
@@ -153,7 +155,8 @@ export function parseShowPricingXlsx(filename: string, base64: string): ParsedSh
       const hasContractRate = labels.some((label) =>
         ['con', 'conv', 'contract', 'con rate', 'conv rate', 'contract rate'].includes(label));
       return labels.some((label) => label === 'hotel' || label === 'hotel name') &&
-        (hasContractRate || labels.some((label) => label === 'tbo' || label.includes('tbo rate')));
+        (hasContractRate || labels.some((label) =>
+          label === 'tbo' || label.includes('tbo rate') || label.startsWith('travellanda')));
     });
     if (candidateIndex >= 0) {
       grid = rows;
@@ -169,6 +172,7 @@ export function parseShowPricingXlsx(filename: string, base64: string): ParsedSh
           headerColumns.con = index;
         }
         if (label === 'tbo' || label.includes('tbo rate')) headerColumns.tbo = index;
+        if (label.startsWith('travellanda')) headerColumns.travellanda = index;
         if (['nights', 'night', 'rooms', 'room', 'rms'].includes(label) || label.includes('night')) {
           headerColumns.nights = index;
         }
@@ -191,10 +195,13 @@ export function parseShowPricingXlsx(filename: string, base64: string): ParsedSh
     const hotelName = cellText(row[headerColumns.hotel]);
     const conRate = parseMoney(row[headerColumns.con]);
     const tboRate = parseMoney(row[headerColumns.tbo]);
+    const travellandaRate = parseMoney(row[headerColumns.travellanda]);
     const metadataRow = /^(?:(?:show name|trade show|event|venue|convention center|location|city|show dates|event dates|dates|priced from)\s*(?::|-|\s)|\d+\s+nights?\b)/i
       .test(hotelName) || Boolean(findCombinedShowHeader([line.replace(/\s*\|\s*/g, ' - ')]));
     if (rowIndex > headerIndex && hotelName && !metadataRow) {
-      if (conRate !== null || tboRate !== null) {
+      if (conRate !== null || tboRate !== null || travellandaRate !== null) {
+        const availableRates = [conRate, tboRate, travellandaRate]
+          .filter((rate): rate is number => rate !== null);
         hotels.push({
           hotel_name: hotelName,
           hotel_address: cellText(row[headerColumns.address]),
@@ -202,8 +209,9 @@ export function parseShowPricingXlsx(filename: string, base64: string): ParsedSh
           distance: cellText(row[headerColumns.distance]),
           con_rate: conRate,
           tbo_rate: tboRate,
-          exclusive_rate: conRate === null ? tboRate : tboRate === null ? conRate : Math.min(conRate, tboRate),
-          regular_rate: conRate === null ? tboRate : tboRate === null ? conRate : Math.max(conRate, tboRate),
+          travellanda_rate: travellandaRate,
+          exclusive_rate: availableRates.length ? Math.min(...availableRates) : null,
+          regular_rate: availableRates.length ? Math.max(...availableRates) : null,
           nights: Number.isFinite(Number(row[headerColumns.nights])) && Number(row[headerColumns.nights]) > 0
             ? Number(row[headerColumns.nights])
             : null,
@@ -261,6 +269,7 @@ export function parseShowPricingXlsx(filename: string, base64: string): ParsedSh
     hotel_distance: preferredHotel.distance,
     con_rate: preferredHotel.con_rate,
     tbo_rate: preferredHotel.tbo_rate,
+    travellanda_rate: preferredHotel.travellanda_rate,
     exclusive_rate: preferredHotel.exclusive_rate,
     regular_rate: preferredHotel.regular_rate,
     hotel_options: hotels,

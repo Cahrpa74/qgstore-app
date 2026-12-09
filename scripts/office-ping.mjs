@@ -12,6 +12,8 @@ const allowedAgents = new Set([
   'UI & 3D Designer',
   'AI Architect & Scout',
   'Booking & Ops Agent',
+  'Pricing & Hotel Analyst',
+  'Client Closer & Follow-Up',
 ]);
 const allowedStatuses = new Set(['working', 'idle', 'done', 'error']);
 
