@@ -101,6 +101,33 @@ function matchLabel(text: string, labels: string[]): string {
   return match?.[1]?.trim() || '';
 }
 
+function findCombinedShowHeader(lines: string[]): {
+  show_name: string;
+  venue: string;
+  city: string;
+  start_date: string;
+  end_date: string;
+} | null {
+  for (const line of lines) {
+    const segments = line.split(/\s+-\s+/).map((segment) => segment.trim()).filter(Boolean);
+    const rangeIndex = segments.findIndex((segment) => {
+      const range = parseDateRange(segment);
+      return Boolean(range.start && range.end);
+    });
+    if (rangeIndex <= 0 || segments.length <= rangeIndex + 1) continue;
+
+    const range = parseDateRange(segments[rangeIndex]);
+    return {
+      show_name: segments.slice(0, rangeIndex).join(' - '),
+      venue: segments[rangeIndex + 1] || '',
+      city: segments.slice(rangeIndex + 2).join(' - '),
+      start_date: range.start || '',
+      end_date: range.end || '',
+    };
+  }
+  return null;
+}
+
 export function parseShowPricingXlsx(filename: string, base64: string): ParsedShowPricing {
   const encoded = base64.replace(/^data:.*?;base64,/i, '').replace(/\s/g, '');
   if (!encoded || encoded.length > 14_000_000 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
@@ -121,9 +148,10 @@ export function parseShowPricingXlsx(filename: string, base64: string): ParsedSh
     const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: false, defval: '' });
     const candidateIndex = rows.findIndex((row) => {
       const labels = row.map(normalized);
+      const hasContractRate = labels.some((label) =>
+        ['con', 'conv', 'contract', 'con rate', 'conv rate', 'contract rate'].includes(label));
       return labels.some((label) => label === 'hotel' || label === 'hotel name') &&
-        labels.some((label) => label === 'con' || label.includes('con rate')) &&
-        labels.some((label) => label === 'tbo' || label.includes('tbo rate'));
+        (hasContractRate || labels.some((label) => label === 'tbo' || label.includes('tbo rate')));
     });
     if (candidateIndex >= 0) {
       grid = rows;
@@ -133,59 +161,78 @@ export function parseShowPricingXlsx(filename: string, base64: string): ParsedSh
         const label = normalized(value);
         if (label === 'hotel' || label === 'hotel name') headerColumns.hotel = index;
         if (label === 'address' || label === 'hotel address') headerColumns.address = index;
-        if (label === 'rating' || label === 'stars') headerColumns.rating = index;
-        if (label === 'distance' || label.includes('distance')) headerColumns.distance = index;
-        if (label === 'con' || label.includes('con rate')) headerColumns.con = index;
+        if (label === 'rating' || label === 'rate' || label === 'stars') headerColumns.rating = index;
+        if (label === 'distance' || label === 'dist' || label.includes('distance')) headerColumns.distance = index;
+        if (['con', 'conv', 'contract', 'con rate', 'conv rate', 'contract rate'].includes(label)) {
+          headerColumns.con = index;
+        }
         if (label === 'tbo' || label.includes('tbo rate')) headerColumns.tbo = index;
-        if (label === 'nights' || label.includes('night')) headerColumns.nights = index;
+        if (['nights', 'night', 'rooms', 'room', 'rms'].includes(label) || label.includes('night')) {
+          headerColumns.nights = index;
+        }
       });
       break;
     }
   }
 
   if (headerIndex < 0) {
-    throw new Error('No hotel pricing table with Hotel, Con, and TBO columns was found.');
+    throw new Error('No hotel pricing table with Hotel and a contract or TBO rate column was found.');
   }
 
   const hotels: HotelOption[] = [];
-  const footerRows: string[] = [];
-  for (const row of grid.slice(headerIndex + 1)) {
+  const contextRows: string[] = [];
+  for (let rowIndex = 0; rowIndex < grid.length; rowIndex += 1) {
+    if (rowIndex === headerIndex) continue;
+    const row = grid[rowIndex];
     const line = row.map(cellText).filter(Boolean).join(' | ');
     if (!line) continue;
     const hotelName = cellText(row[headerColumns.hotel]);
     const conRate = parseMoney(row[headerColumns.con]);
     const tboRate = parseMoney(row[headerColumns.tbo]);
-    if (hotelName && (conRate !== null || tboRate !== null)) {
-      hotels.push({
-        hotel_name: hotelName,
-        hotel_address: cellText(row[headerColumns.address]),
-        rating: cellText(row[headerColumns.rating]),
-        distance: cellText(row[headerColumns.distance]),
-        con_rate: conRate,
-        tbo_rate: tboRate,
-        exclusive_rate: conRate === null ? tboRate : tboRate === null ? conRate : Math.min(conRate, tboRate),
-        regular_rate: conRate === null ? tboRate : tboRate === null ? conRate : Math.max(conRate, tboRate),
-        nights: Number.isFinite(Number(row[headerColumns.nights])) && Number(row[headerColumns.nights]) > 0
-          ? Number(row[headerColumns.nights])
-          : null,
-      });
-    } else {
-      footerRows.push(line);
+    const metadataRow = /^(?:(?:show name|trade show|event|venue|convention center|location|city|show dates|event dates|dates|priced from)\s*(?::|-|\s)|\d+\s+nights?\b)/i
+      .test(hotelName) || Boolean(findCombinedShowHeader([line.replace(/\s*\|\s*/g, ' - ')]));
+    if (rowIndex > headerIndex && hotelName && !metadataRow) {
+      if (conRate !== null || tboRate !== null) {
+        hotels.push({
+          hotel_name: hotelName,
+          hotel_address: cellText(row[headerColumns.address]),
+          rating: cellText(row[headerColumns.rating]),
+          distance: cellText(row[headerColumns.distance]),
+          con_rate: conRate,
+          tbo_rate: tboRate,
+          exclusive_rate: conRate === null ? tboRate : tboRate === null ? conRate : Math.min(conRate, tboRate),
+          regular_rate: conRate === null ? tboRate : tboRate === null ? conRate : Math.max(conRate, tboRate),
+          nights: Number.isFinite(Number(row[headerColumns.nights])) && Number(row[headerColumns.nights]) > 0
+            ? Number(row[headerColumns.nights])
+            : null,
+        });
+      }
+      continue;
     }
+    contextRows.push(row.map(cellText).filter(Boolean).join(' - '));
   }
 
   if (!hotels.length) throw new Error('The pricing table did not contain any hotel rates.');
 
-  const footer = footerRows.join('\n');
-  const showName = matchLabel(footer, ['Show Name', 'Trade Show', 'Event']) ||
-    footerRows.find((line) => !/^(?:venue|city|show dates|priced from|nights?)\s*[:\-]/i.test(line))?.split('|')[0]?.trim() ||
+  const context = contextRows.join('\n');
+  const combinedHeader = findCombinedShowHeader(contextRows);
+  const showName = matchLabel(context, ['Show Name', 'Trade Show', 'Event']) ||
+    combinedHeader?.show_name ||
+    contextRows.find((line) => !/^(?:(?:venue|city|show dates|event dates|dates|priced from|hotel|address|rating|rate|distance|dist|con|conv|contract|tbo)\s*(?::|-|\s)|\d+\s+nights?\b)/i.test(line))?.split('|')[0]?.trim() ||
     filename.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
-  const venue = matchLabel(footer, ['Venue', 'Convention Center', 'Location']);
-  const city = matchLabel(footer, ['City']);
-  const labeledDates = matchLabel(footer, ['Show Dates', 'Dates']);
-  const pricedFrom = matchLabel(footer, ['Priced from']);
-  const dateRange = parseDateRange(labeledDates || pricedFrom || footer);
-  const nightsMatch = footer.match(/\b(\d+)\s*nights?\b/i);
+  const venue = matchLabel(context, ['Venue', 'Convention Center', 'Location']) || combinedHeader?.venue || '';
+  const city = matchLabel(context, ['City']) || combinedHeader?.city || '';
+  const labeledDates = matchLabel(context, ['Show Dates', 'Event Dates', 'Dates']);
+  const pricedFrom = context.match(/(?:^|\n)\s*Priced from\s+([^\r\n|]+)/i)?.[1]?.trim() ||
+    matchLabel(context, ['Priced from']) ||
+    '';
+  const dateRange = parseDateRange(labeledDates);
+  const showDates = dateRange.start
+    ? dateRange
+    : combinedHeader?.start_date
+      ? { start: combinedHeader.start_date, end: combinedHeader.end_date }
+      : parseDateRange(pricedFrom || context);
+  const nightsMatch = context.match(/\b(\d+)\s*nights?\b/i);
   const nights = nightsMatch ? Number(nightsMatch[1]) : hotels.find((hotel) => hotel.nights)?.nights ?? null;
 
   const preferredHotel = hotels
@@ -200,8 +247,8 @@ export function parseShowPricingXlsx(filename: string, base64: string): ParsedSh
     show_name: showName,
     venue,
     city,
-    start_date: dateRange.start,
-    end_date: dateRange.end,
+    start_date: showDates.start,
+    end_date: showDates.end,
     nights,
     hotel_name: preferredHotel.hotel_name,
     hotel_address: preferredHotel.hotel_address,

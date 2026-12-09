@@ -29,6 +29,14 @@ interface ActivityItem {
   kind: 'order' | 'status';
 }
 
+interface AgentChatMessage {
+  id: number;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: string;
+  provider?: 'gemini' | 'groq' | 'fallback';
+}
+
 interface OfficeShow {
   id: string;
   show_name: string;
@@ -500,8 +508,29 @@ export default function DigitalOffice() {
   const localOverrides = useRef<Partial<Record<AgentName, AgentState>>>({});
   const observedAgentStates = useRef(new Map<AgentName, AgentState>());
   const activitySequence = useRef(0);
+  const chatSequence = useRef(0);
+  const chatThreadRef = useRef<HTMLDivElement>(null);
   const [agents, setAgents] = useState(INITIAL_AGENTS);
   const [activityLog, setActivityLog] = useState<ActivityItem[]>([]);
+  const [chatThreads, setChatThreads] = useState<Record<AgentName, AgentChatMessage[]>>({
+    'App Builder': [],
+    'Scraper & API': [],
+    'Security & Deploy': [],
+    'UI & 3D Designer': [],
+    'AI Architect & Scout': [],
+    'Booking & Ops Agent': [],
+  });
+  const [chatDrafts, setChatDrafts] = useState<Record<AgentName, string>>({
+    'App Builder': '',
+    'Scraper & API': '',
+    'Security & Deploy': '',
+    'UI & 3D Designer': '',
+    'AI Architect & Scout': '',
+    'Booking & Ops Agent': '',
+  });
+  const [chatSendingAgent, setChatSendingAgent] = useState<AgentName | null>(null);
+  const [chatNotice, setChatNotice] = useState('');
+  const [chatError, setChatError] = useState('');
   const [now, setNow] = useState(Date.now());
   const [authChecked, setAuthChecked] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -591,6 +620,24 @@ export default function DigitalOffice() {
     setLoginUsername('');
     setLoginPassword('');
     setAgents(INITIAL_AGENTS);
+    setChatThreads({
+      'App Builder': [],
+      'Scraper & API': [],
+      'Security & Deploy': [],
+      'UI & 3D Designer': [],
+      'AI Architect & Scout': [],
+      'Booking & Ops Agent': [],
+    });
+    setChatDrafts({
+      'App Builder': '',
+      'Scraper & API': '',
+      'Security & Deploy': '',
+      'UI & 3D Designer': '',
+      'AI Architect & Scout': '',
+      'Booking & Ops Agent': '',
+    });
+    setChatNotice('');
+    setChatError('');
     localOverrides.current = {};
     setAuthError(message);
   }, []);
@@ -697,6 +744,11 @@ export default function DigitalOffice() {
   }, [isAuthenticated]);
 
   useEffect(() => {
+    const thread = chatThreadRef.current;
+    if (thread) thread.scrollTop = thread.scrollHeight;
+  }, [chatThreads, selectedAgent]);
+
+  useEffect(() => {
     if (!authChecked || !isAuthenticated || floorMode !== '2d') return undefined;
     const canvas = canvasRef.current;
     const container = canvas?.parentElement;
@@ -794,9 +846,13 @@ export default function DigitalOffice() {
     }
   };
 
-  const simulateStatus = async (status: AgentStatus, onSaved?: () => void): Promise<boolean> => {
-    const agentName = selectedAgent;
-    const currentTask = task.trim().slice(0, 500);
+  const simulateStatus = async (
+    status: AgentStatus,
+    onSaved?: () => void,
+    agentName: AgentName = selectedAgent,
+    taskOverride: string = task,
+  ): Promise<boolean> => {
+    const currentTask = taskOverride.trim().slice(0, 500);
     const updated: AgentState = {
       agent_name: agentName,
       status,
@@ -873,27 +929,107 @@ export default function DigitalOffice() {
       setCommandNotice('Enter an order before sending.');
       return;
     }
+    const agentName = selectedAgent;
     setCommandNotice('');
     void simulateStatus('working', () => {
-      setCommandNotice(`Order sent to ${selectedAgent}.`);
-      if (!voiceEnabled || typeof window === 'undefined') return;
-      try {
-        window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(
-          `${selectedAgent}, order received. I'll handle the ${AGENT_ROLES[selectedAgent]} work.`,
-        );
-        utterance.pitch = VOICE_PROFILES[selectedAgent].pitch;
-        utterance.rate = VOICE_PROFILES[selectedAgent].rate;
-        window.speechSynthesis.speak(utterance);
-      } catch {
+      setCommandNotice(`Order sent to ${agentName}.`);
+      speakAgentText(
+        agentName,
+        `${agentName}, order received. I'll handle the ${AGENT_ROLES[agentName]} work.`,
+      );
+    }, agentName, task);
+  };
+
+  const speakAgentText = (agentName: AgentName, text: string) => {
+    if (!voiceEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.pitch = VOICE_PROFILES[agentName].pitch;
+      utterance.rate = VOICE_PROFILES[agentName].rate;
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      return;
+    }
+  };
+
+  const handleSendChat = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const agentName = selectedAgent;
+    const message = (chatDrafts[agentName] || '').trim();
+    if (!message || chatSendingAgent) return;
+
+    const previousMessages = chatThreads[agentName].slice(-16);
+    const userMessage: AgentChatMessage = {
+      id: ++chatSequence.current,
+      role: 'user',
+      content: message,
+      timestamp: new Date().toISOString(),
+    };
+    setChatThreads((current) => ({
+      ...current,
+      [agentName]: [...current[agentName], userMessage].slice(-40),
+    }));
+    setChatDrafts((current) => ({ ...current, [agentName]: '' }));
+    setChatSendingAgent(agentName);
+    setChatNotice('');
+    setChatError('');
+
+    try {
+      const response = await fetch('/api/office/agent-chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        body: JSON.stringify({
+          agent_name: agentName,
+          message,
+          history: previousMessages.map(({ role, content }) => ({ role, content })),
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        expireOfficeSession('Your office session has expired. Please sign in again.');
         return;
       }
-    });
+      if (!response.ok || typeof payload.reply !== 'string') {
+        throw new Error(payload.error || `Chat request failed (${response.status})`);
+      }
+
+      const reply: AgentChatMessage = {
+        id: ++chatSequence.current,
+        role: 'assistant',
+        content: payload.reply,
+        timestamp: new Date().toISOString(),
+        ...(payload.provider === 'gemini' || payload.provider === 'groq' || payload.provider === 'fallback'
+          ? { provider: payload.provider }
+          : {}),
+      };
+      setChatThreads((current) => ({
+        ...current,
+        [agentName]: [...current[agentName], reply].slice(-40),
+      }));
+      speakAgentText(agentName, reply.content);
+
+      const synced = await simulateStatus('working', undefined, agentName, message);
+      setChatNotice(synced
+        ? `Prompt synced to ${agentName}'s live status.`
+        : 'Reply received, but the prompt could not be synced to live status.');
+    } catch (error) {
+      setChatError(error instanceof Error ? error.message : 'Unable to send this message.');
+    } finally {
+      setChatSendingAgent(null);
+    }
   };
 
   const handleCopyPrompt = async () => {
     const selectedState = agents.find((agent) => agent.agent_name === selectedAgent);
-    const order = task.trim() || selectedState?.current_task || 'No specific order. Ask the user to clarify the task.';
+    const lastChatPrompt = [...chatThreads[selectedAgent]].reverse().find((entry) => entry.role === 'user')?.content;
+    const order = task.trim() ||
+      (chatDrafts[selectedAgent] || '').trim() ||
+      lastChatPrompt ||
+      selectedState?.current_task ||
+      'No specific order. Ask the user to clarify the task.';
     const prompt = [
       `# VS Code Copilot Task: ${selectedAgent}`,
       '',
@@ -1489,6 +1625,77 @@ export default function DigitalOffice() {
           </div>
         </aside>
       </div>
+
+      <section className="office-chat-panel office-glass-panel" aria-label={`${selectedAgent} conversation`}>
+        <header className="office-chat-heading">
+          <div>
+            <span className="office-analytics-eyebrow">PRIVATE AGENT THREAD</span>
+            <h3>Chat with <em>{selectedAgent}</em></h3>
+            <p>Each specialist keeps a separate conversation. Prompts are also synced to the live task status.</p>
+          </div>
+          <span className={`office-status-pill office-status-pill--${selectedAgentState?.status || 'idle'}`}>
+            <i />{selectedAgentState?.status || 'idle'}
+          </span>
+        </header>
+
+        <div className="office-chat-thread" ref={chatThreadRef} role="log" aria-live="polite" aria-relevant="additions">
+          {chatThreads[selectedAgent].length ? chatThreads[selectedAgent].map((entry) => (
+            <article className={`office-chat-message office-chat-message--${entry.role}`} key={entry.id}>
+              <div className="office-chat-message-meta">
+                <strong>{entry.role === 'user' ? 'YOU' : selectedAgent.toUpperCase()}</strong>
+                {entry.provider && <span>{entry.provider}</span>}
+                <time dateTime={entry.timestamp}>
+                  {new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </time>
+              </div>
+              <p>{entry.content}</p>
+            </article>
+          )) : (
+            <div className="office-chat-empty">
+              <span className="office-control-icon"><Activity size={16} /></span>
+              <strong>Start a private thread with {selectedAgent}.</strong>
+              <p>Ask a question or send a focused task. Switching agents returns to that agent’s thread.</p>
+            </div>
+          )}
+          {chatSendingAgent === selectedAgent && (
+            <div className="office-chat-typing" role="status">{selectedAgent} is preparing a reply…</div>
+          )}
+        </div>
+
+        <form className="office-chat-form" onSubmit={(event) => void handleSendChat(event)}>
+          <label htmlFor="office-agent-chat-input" className="office-visually-hidden">Message {selectedAgent}</label>
+          <textarea
+            id="office-agent-chat-input"
+            value={chatDrafts[selectedAgent] || ''}
+            onChange={(event) => {
+              const value = event.target.value.slice(0, 4000);
+              setChatDrafts((current) => ({ ...current, [selectedAgent]: value }));
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
+            placeholder={`Message ${selectedAgent}…`}
+            maxLength={4000}
+            rows={2}
+            disabled={chatSendingAgent !== null}
+          />
+          <button
+            type="submit"
+            className="office-send-order"
+            disabled={chatSendingAgent !== null || !(chatDrafts[selectedAgent] || '').trim()}
+          >
+            <Send size={13} /> {chatSendingAgent === selectedAgent ? 'THINKING…' : 'SEND MESSAGE'}
+          </button>
+        </form>
+        {(chatNotice || chatError) && (
+          <div className={`office-chat-feedback${chatError ? ' is-error' : ''}`} role={chatError ? 'alert' : 'status'}>
+            {chatError || chatNotice}
+          </div>
+        )}
+      </section>
 
       <section className="office-show-radar office-glass-panel" aria-label="Show operations and booking radar">
         <header className="office-radar-heading">

@@ -118,6 +118,25 @@ function matchLabel(text, labels) {
   const match = text.match(new RegExp(`(?:${escaped})\\s*[:\\-]\\s*([^\\r\\n|]+)`, "i"));
   return match?.[1]?.trim() || "";
 }
+function findCombinedShowHeader(lines) {
+  for (const line of lines) {
+    const segments = line.split(/\s+-\s+/).map((segment) => segment.trim()).filter(Boolean);
+    const rangeIndex = segments.findIndex((segment) => {
+      const range2 = parseDateRange(segment);
+      return Boolean(range2.start && range2.end);
+    });
+    if (rangeIndex <= 0 || segments.length <= rangeIndex + 1) continue;
+    const range = parseDateRange(segments[rangeIndex]);
+    return {
+      show_name: segments.slice(0, rangeIndex).join(" - "),
+      venue: segments[rangeIndex + 1] || "",
+      city: segments.slice(rangeIndex + 2).join(" - "),
+      start_date: range.start || "",
+      end_date: range.end || ""
+    };
+  }
+  return null;
+}
 function parseShowPricingXlsx(filename, base64) {
   const encoded = base64.replace(/^data:.*?;base64,/i, "").replace(/\s/g, "");
   if (!encoded || encoded.length > 14e6 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
@@ -136,7 +155,8 @@ function parseShowPricingXlsx(filename, base64) {
     const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: "" });
     const candidateIndex = rows.findIndex((row) => {
       const labels = row.map(normalized);
-      return labels.some((label) => label === "hotel" || label === "hotel name") && labels.some((label) => label === "con" || label.includes("con rate")) && labels.some((label) => label === "tbo" || label.includes("tbo rate"));
+      const hasContractRate = labels.some((label) => ["con", "conv", "contract", "con rate", "conv rate", "contract rate"].includes(label));
+      return labels.some((label) => label === "hotel" || label === "hotel name") && (hasContractRate || labels.some((label) => label === "tbo" || label.includes("tbo rate")));
     });
     if (candidateIndex >= 0) {
       grid = rows;
@@ -146,51 +166,62 @@ function parseShowPricingXlsx(filename, base64) {
         const label = normalized(value);
         if (label === "hotel" || label === "hotel name") headerColumns.hotel = index;
         if (label === "address" || label === "hotel address") headerColumns.address = index;
-        if (label === "rating" || label === "stars") headerColumns.rating = index;
-        if (label === "distance" || label.includes("distance")) headerColumns.distance = index;
-        if (label === "con" || label.includes("con rate")) headerColumns.con = index;
+        if (label === "rating" || label === "rate" || label === "stars") headerColumns.rating = index;
+        if (label === "distance" || label === "dist" || label.includes("distance")) headerColumns.distance = index;
+        if (["con", "conv", "contract", "con rate", "conv rate", "contract rate"].includes(label)) {
+          headerColumns.con = index;
+        }
         if (label === "tbo" || label.includes("tbo rate")) headerColumns.tbo = index;
-        if (label === "nights" || label.includes("night")) headerColumns.nights = index;
+        if (["nights", "night", "rooms", "room", "rms"].includes(label) || label.includes("night")) {
+          headerColumns.nights = index;
+        }
       });
       break;
     }
   }
   if (headerIndex < 0) {
-    throw new Error("No hotel pricing table with Hotel, Con, and TBO columns was found.");
+    throw new Error("No hotel pricing table with Hotel and a contract or TBO rate column was found.");
   }
   const hotels = [];
-  const footerRows = [];
-  for (const row of grid.slice(headerIndex + 1)) {
+  const contextRows = [];
+  for (let rowIndex = 0; rowIndex < grid.length; rowIndex += 1) {
+    if (rowIndex === headerIndex) continue;
+    const row = grid[rowIndex];
     const line = row.map(cellText).filter(Boolean).join(" | ");
     if (!line) continue;
     const hotelName = cellText(row[headerColumns.hotel]);
     const conRate = parseMoney(row[headerColumns.con]);
     const tboRate = parseMoney(row[headerColumns.tbo]);
-    if (hotelName && (conRate !== null || tboRate !== null)) {
-      hotels.push({
-        hotel_name: hotelName,
-        hotel_address: cellText(row[headerColumns.address]),
-        rating: cellText(row[headerColumns.rating]),
-        distance: cellText(row[headerColumns.distance]),
-        con_rate: conRate,
-        tbo_rate: tboRate,
-        exclusive_rate: conRate === null ? tboRate : tboRate === null ? conRate : Math.min(conRate, tboRate),
-        regular_rate: conRate === null ? tboRate : tboRate === null ? conRate : Math.max(conRate, tboRate),
-        nights: Number.isFinite(Number(row[headerColumns.nights])) && Number(row[headerColumns.nights]) > 0 ? Number(row[headerColumns.nights]) : null
-      });
-    } else {
-      footerRows.push(line);
+    const metadataRow = /^(?:(?:show name|trade show|event|venue|convention center|location|city|show dates|event dates|dates|priced from)\s*(?::|-|\s)|\d+\s+nights?\b)/i.test(hotelName) || Boolean(findCombinedShowHeader([line.replace(/\s*\|\s*/g, " - ")]));
+    if (rowIndex > headerIndex && hotelName && !metadataRow) {
+      if (conRate !== null || tboRate !== null) {
+        hotels.push({
+          hotel_name: hotelName,
+          hotel_address: cellText(row[headerColumns.address]),
+          rating: cellText(row[headerColumns.rating]),
+          distance: cellText(row[headerColumns.distance]),
+          con_rate: conRate,
+          tbo_rate: tboRate,
+          exclusive_rate: conRate === null ? tboRate : tboRate === null ? conRate : Math.min(conRate, tboRate),
+          regular_rate: conRate === null ? tboRate : tboRate === null ? conRate : Math.max(conRate, tboRate),
+          nights: Number.isFinite(Number(row[headerColumns.nights])) && Number(row[headerColumns.nights]) > 0 ? Number(row[headerColumns.nights]) : null
+        });
+      }
+      continue;
     }
+    contextRows.push(row.map(cellText).filter(Boolean).join(" - "));
   }
   if (!hotels.length) throw new Error("The pricing table did not contain any hotel rates.");
-  const footer = footerRows.join("\n");
-  const showName = matchLabel(footer, ["Show Name", "Trade Show", "Event"]) || footerRows.find((line) => !/^(?:venue|city|show dates|priced from|nights?)\s*[:\-]/i.test(line))?.split("|")[0]?.trim() || filename.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
-  const venue = matchLabel(footer, ["Venue", "Convention Center", "Location"]);
-  const city = matchLabel(footer, ["City"]);
-  const labeledDates = matchLabel(footer, ["Show Dates", "Dates"]);
-  const pricedFrom = matchLabel(footer, ["Priced from"]);
-  const dateRange = parseDateRange(labeledDates || pricedFrom || footer);
-  const nightsMatch = footer.match(/\b(\d+)\s*nights?\b/i);
+  const context = contextRows.join("\n");
+  const combinedHeader = findCombinedShowHeader(contextRows);
+  const showName = matchLabel(context, ["Show Name", "Trade Show", "Event"]) || combinedHeader?.show_name || contextRows.find((line) => !/^(?:(?:venue|city|show dates|event dates|dates|priced from|hotel|address|rating|rate|distance|dist|con|conv|contract|tbo)\s*(?::|-|\s)|\d+\s+nights?\b)/i.test(line))?.split("|")[0]?.trim() || filename.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+  const venue = matchLabel(context, ["Venue", "Convention Center", "Location"]) || combinedHeader?.venue || "";
+  const city = matchLabel(context, ["City"]) || combinedHeader?.city || "";
+  const labeledDates = matchLabel(context, ["Show Dates", "Event Dates", "Dates"]);
+  const pricedFrom = context.match(/(?:^|\n)\s*Priced from\s+([^\r\n|]+)/i)?.[1]?.trim() || matchLabel(context, ["Priced from"]) || "";
+  const dateRange = parseDateRange(labeledDates);
+  const showDates = dateRange.start ? dateRange : combinedHeader?.start_date ? { start: combinedHeader.start_date, end: combinedHeader.end_date } : parseDateRange(pricedFrom || context);
+  const nightsMatch = context.match(/\b(\d+)\s*nights?\b/i);
   const nights = nightsMatch ? Number(nightsMatch[1]) : hotels.find((hotel) => hotel.nights)?.nights ?? null;
   const preferredHotel = hotels.filter((hotel) => hotel.exclusive_rate !== null).sort((left, right) => (left.exclusive_rate ?? Number.MAX_SAFE_INTEGER) - (right.exclusive_rate ?? Number.MAX_SAFE_INTEGER))[0] || hotels[0];
   const money = (amount) => amount === null ? "\u2014" : `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
@@ -200,8 +231,8 @@ CLICK HERE TO SECURE YOUR ROOM`;
     show_name: showName,
     venue,
     city,
-    start_date: dateRange.start,
-    end_date: dateRange.end,
+    start_date: showDates.start,
+    end_date: showDates.end,
     nights,
     hotel_name: preferredHotel.hotel_name,
     hotel_address: preferredHotel.hotel_address,
@@ -702,6 +733,138 @@ function hasOfficeAccess(cookieHeader, apiKeyHeader) {
   const validSession = hasValidOfficeSession(cookieHeader);
   const validApiKey = typeof apiKeyHeader === "string" && secretsMatch(apiKeyHeader, officeConfig.apiKey);
   return validSession || validApiKey;
+}
+var OFFICE_CHAT_PROFILES = {
+  "App Builder": {
+    role: "application engineer",
+    guidance: "Focus on React, TypeScript, backend integration, maintainability, and targeted verification."
+  },
+  "Scraper & API": {
+    role: "trade-show directory researcher",
+    guidance: "Focus on source-backed exhibitor research, directory structure, pagination, data quality, and respectful request limits."
+  },
+  "Security & Deploy": {
+    role: "security and deployment specialist",
+    guidance: "Focus on evidence-based risk reduction, deployment health, security headers, logs, and reversible changes."
+  },
+  "UI & 3D Designer": {
+    role: "interface and 3D designer",
+    guidance: "Focus on visual hierarchy, responsive behavior, accessibility, lazy loading, and graceful WebGL fallback."
+  },
+  "AI Architect & Scout": {
+    role: "AI ecosystem architect and scout",
+    guidance: "Focus on practical AI tools and agent workflow improvements; propose changes to other agent profiles for approval before editing them."
+  },
+  "Booking & Ops Agent": {
+    role: "trade-show booking and operations specialist",
+    guidance: "Focus on hotel pricing comparisons, show dates, cancellation deadlines, and preparing drafts; never send external messages or contracts without explicit approval."
+  }
+};
+function getConfiguredOfficeChatKeys() {
+  const gemini = (process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY || "").split(/[,;\n]+/).map((key) => key.trim()).filter(Boolean);
+  return {
+    gemini: [...new Set(gemini)].slice(0, 4),
+    groq: loadGroqApiKeys().slice(0, 4)
+  };
+}
+function makeOfficeChatSystemPrompt(agentName) {
+  const profile = OFFICE_CHAT_PROFILES[agentName];
+  return [
+    `You are ${agentName}, the ${profile.role} for the QG Store Digital Office.`,
+    profile.guidance,
+    "Reply directly and practically in a concise, collaborative tone. Do not claim to have changed files, queried systems, sent messages, booked rooms, or taken actions you did not perform.",
+    "When a request needs repository or external-system access, explain the next concrete step instead of pretending it is complete."
+  ].join(" ");
+}
+function makeOfficeChatFallback(agentName, message) {
+  const profile = OFFICE_CHAT_PROFILES[agentName];
+  const task = message.trim().replace(/\s+/g, " ").slice(0, 220);
+  const nextSteps = {
+    "App Builder": "I would first inspect the relevant component and API path, then make the smallest typed change and run the focused check.",
+    "Scraper & API": "I would first map the source directory structure and pagination, then verify records against source URLs before exporting them.",
+    "Security & Deploy": "I would first collect the relevant configuration, logs, and live response evidence, then recommend the smallest reversible fix.",
+    "UI & 3D Designer": "I would first check the current layout at desktop and mobile widths, then refine hierarchy while preserving lazy loading and fallback behavior.",
+    "AI Architect & Scout": "I would first compare the proposal with the current agent workflow and project constraints, then present any profile changes for approval.",
+    "Booking & Ops Agent": "I would first verify the show dates, Con/TBO rates, and free-cancellation deadline, then prepare a draft for review without sending it."
+  };
+  return `I\u2019m ready to help as the ${profile.role}. For \u201C${task}\u201D, ${nextSteps[agentName]} What source details or constraints should I use?`;
+}
+async function requestOfficeChatReply(agentName, message, history) {
+  const keys = getConfiguredOfficeChatKeys();
+  if (!keys.gemini.length && !keys.groq.length) {
+    return { reply: makeOfficeChatFallback(agentName, message), provider: "fallback" };
+  }
+  const systemPrompt = makeOfficeChatSystemPrompt(agentName);
+  const errors = [];
+  for (const key of keys.gemini) {
+    try {
+      const url = new URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent");
+      url.searchParams.set("key", key);
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(25e3),
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [
+            ...history.map((item) => ({
+              role: item.role === "assistant" ? "model" : "user",
+              parts: [{ text: item.content }]
+            })),
+            { role: "user", parts: [{ text: message }] }
+          ],
+          generationConfig: { maxOutputTokens: 700, temperature: 0.6 }
+        })
+      });
+      if (!response.ok) {
+        errors.push(`Gemini HTTP ${response.status}`);
+        continue;
+      }
+      const payload = await response.json();
+      const candidates = payload && typeof payload === "object" && "candidates" in payload ? payload.candidates : void 0;
+      const reply = candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("").trim();
+      if (reply) return { reply: reply.slice(0, 5e3), provider: "gemini" };
+      errors.push("Gemini returned an empty reply");
+    } catch {
+      errors.push("Gemini request failed");
+    }
+  }
+  for (const key of keys.groq) {
+    try {
+      const response = await fetch(GROQ_API_BASE, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json"
+        },
+        signal: AbortSignal.timeout(25e3),
+        body: JSON.stringify({
+          model: "llama-3.3-70b-versatile",
+          messages: [
+            { role: "system", content: systemPrompt },
+            ...history,
+            { role: "user", content: message }
+          ],
+          max_tokens: 700,
+          temperature: 0.6
+        })
+      });
+      if (!response.ok) {
+        errors.push(`Groq HTTP ${response.status}`);
+        continue;
+      }
+      const payload = await response.json();
+      const choices = payload && typeof payload === "object" && "choices" in payload ? payload.choices : void 0;
+      const content = choices?.[0]?.message?.content;
+      const reply = typeof content === "string" ? content.trim() : "";
+      if (reply) return { reply: reply.slice(0, 5e3), provider: "groq" };
+      errors.push("Groq returned an empty reply");
+    } catch {
+      errors.push("Groq request failed");
+    }
+  }
+  console.error("[Office Chat] Configured chat providers failed:", [...new Set(errors)].join("; "));
+  throw new Error("Configured chat providers are unavailable.");
 }
 function isValidShowDate(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -3249,6 +3412,35 @@ async function startServer() {
     }
     return next();
   };
+  app.post("/api/office/agent-chat", requireOfficeAccess, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const agentName = typeof req.body?.agent_name === "string" ? req.body.agent_name.trim() : "";
+    const message = typeof req.body?.message === "string" ? req.body.message.trim() : "";
+    const rawHistory = req.body?.history;
+    if (!Object.hasOwn(OFFICE_CHAT_PROFILES, agentName) || !message || message.length > 4e3) {
+      return res.status(400).json({ error: "Provide a supported agent_name and a message up to 4000 characters." });
+    }
+    if (rawHistory !== void 0 && !Array.isArray(rawHistory)) {
+      return res.status(400).json({ error: "history must be an array of user and assistant messages." });
+    }
+    const historyRows = Array.isArray(rawHistory) ? rawHistory.slice(-16) : [];
+    const history = [];
+    for (const row of historyRows) {
+      if (!row || typeof row !== "object" || !["user", "assistant"].includes(String(row.role)) || typeof row.content !== "string" || row.content.length > 3e3) {
+        return res.status(400).json({ error: "Each history item must have a user or assistant role and content up to 3000 characters." });
+      }
+      history.push({
+        role: row.role,
+        content: row.content.trim()
+      });
+    }
+    try {
+      const result = await requestOfficeChatReply(agentName, message, history);
+      return res.json(result);
+    } catch {
+      return res.status(502).json({ error: "Configured chat providers are unavailable. Please try again." });
+    }
+  });
   app.get("/api/office/integrations", requireOfficeAccess, (_req, res) => {
     res.set("Cache-Control", "no-store");
     return res.json(getOfficeIntegrationFlags());

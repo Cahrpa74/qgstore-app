@@ -46,9 +46,9 @@ const CAMERA_PRESETS: Record<CameraPreset, {
   distance: number;
   target: [number, number, number];
 }> = {
-  overview: { azimuth: 0, polar: 0.92, distance: 29, target: [0, 0.4, 0] },
-  desks: { azimuth: 0, polar: 0.78, distance: 26, target: [0, 0.4, -1.1] },
-  lounge: { azimuth: 0, polar: 1.04, distance: 24, target: [0, 0.4, 2.3] },
+  overview: { azimuth: 0, polar: 0.9, distance: 28, target: [0, 0.45, 0] },
+  desks: { azimuth: 0, polar: 0.76, distance: 26, target: [0, 0.5, -1.2] },
+  lounge: { azimuth: 0, polar: 1.02, distance: 25, target: [0, 0.45, 2.35] },
 };
 
 function makeMaterial(color: THREE.ColorRepresentation, options: THREE.MeshStandardMaterialParameters = {}) {

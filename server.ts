@@ -130,6 +130,162 @@ function hasOfficeAccess(cookieHeader: string | undefined, apiKeyHeader: string 
   return validSession || validApiKey;
 }
 
+const OFFICE_CHAT_PROFILES: Record<string, { role: string; guidance: string }> = {
+  'App Builder': {
+    role: 'application engineer',
+    guidance: 'Focus on React, TypeScript, backend integration, maintainability, and targeted verification.',
+  },
+  'Scraper & API': {
+    role: 'trade-show directory researcher',
+    guidance: 'Focus on source-backed exhibitor research, directory structure, pagination, data quality, and respectful request limits.',
+  },
+  'Security & Deploy': {
+    role: 'security and deployment specialist',
+    guidance: 'Focus on evidence-based risk reduction, deployment health, security headers, logs, and reversible changes.',
+  },
+  'UI & 3D Designer': {
+    role: 'interface and 3D designer',
+    guidance: 'Focus on visual hierarchy, responsive behavior, accessibility, lazy loading, and graceful WebGL fallback.',
+  },
+  'AI Architect & Scout': {
+    role: 'AI ecosystem architect and scout',
+    guidance: 'Focus on practical AI tools and agent workflow improvements; propose changes to other agent profiles for approval before editing them.',
+  },
+  'Booking & Ops Agent': {
+    role: 'trade-show booking and operations specialist',
+    guidance: 'Focus on hotel pricing comparisons, show dates, cancellation deadlines, and preparing drafts; never send external messages or contracts without explicit approval.',
+  },
+};
+
+interface OfficeChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+function getConfiguredOfficeChatKeys(): { gemini: string[]; groq: string[] } {
+  const gemini = (process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY || '')
+    .split(/[,;\n]+/)
+    .map((key) => key.trim())
+    .filter(Boolean);
+  return {
+    gemini: [...new Set(gemini)].slice(0, 4),
+    groq: loadGroqApiKeys().slice(0, 4),
+  };
+}
+
+function makeOfficeChatSystemPrompt(agentName: string): string {
+  const profile = OFFICE_CHAT_PROFILES[agentName];
+  return [
+    `You are ${agentName}, the ${profile.role} for the QG Store Digital Office.`,
+    profile.guidance,
+    'Reply directly and practically in a concise, collaborative tone. Do not claim to have changed files, queried systems, sent messages, booked rooms, or taken actions you did not perform.',
+    'When a request needs repository or external-system access, explain the next concrete step instead of pretending it is complete.',
+  ].join(' ');
+}
+
+function makeOfficeChatFallback(agentName: string, message: string): string {
+  const profile = OFFICE_CHAT_PROFILES[agentName];
+  const task = message.trim().replace(/\s+/g, ' ').slice(0, 220);
+  const nextSteps: Record<string, string> = {
+    'App Builder': 'I would first inspect the relevant component and API path, then make the smallest typed change and run the focused check.',
+    'Scraper & API': 'I would first map the source directory structure and pagination, then verify records against source URLs before exporting them.',
+    'Security & Deploy': 'I would first collect the relevant configuration, logs, and live response evidence, then recommend the smallest reversible fix.',
+    'UI & 3D Designer': 'I would first check the current layout at desktop and mobile widths, then refine hierarchy while preserving lazy loading and fallback behavior.',
+    'AI Architect & Scout': 'I would first compare the proposal with the current agent workflow and project constraints, then present any profile changes for approval.',
+    'Booking & Ops Agent': 'I would first verify the show dates, Con/TBO rates, and free-cancellation deadline, then prepare a draft for review without sending it.',
+  };
+  return `I’m ready to help as the ${profile.role}. For “${task}”, ${nextSteps[agentName]} What source details or constraints should I use?`;
+}
+
+async function requestOfficeChatReply(
+  agentName: string,
+  message: string,
+  history: OfficeChatMessage[],
+): Promise<{ reply: string; provider: 'gemini' | 'groq' | 'fallback' }> {
+  const keys = getConfiguredOfficeChatKeys();
+  if (!keys.gemini.length && !keys.groq.length) {
+    return { reply: makeOfficeChatFallback(agentName, message), provider: 'fallback' };
+  }
+
+  const systemPrompt = makeOfficeChatSystemPrompt(agentName);
+  const errors: string[] = [];
+  for (const key of keys.gemini) {
+    try {
+      const url = new URL('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent');
+      url.searchParams.set('key', key);
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(25_000),
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [
+            ...history.map((item) => ({
+              role: item.role === 'assistant' ? 'model' : 'user',
+              parts: [{ text: item.content }],
+            })),
+            { role: 'user', parts: [{ text: message }] },
+          ],
+          generationConfig: { maxOutputTokens: 700, temperature: 0.6 },
+        }),
+      });
+      if (!response.ok) {
+        errors.push(`Gemini HTTP ${response.status}`);
+        continue;
+      }
+      const payload: unknown = await response.json();
+      const candidates = payload && typeof payload === 'object' && 'candidates' in payload
+        ? (payload as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }).candidates
+        : undefined;
+      const reply = candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('').trim();
+      if (reply) return { reply: reply.slice(0, 5000), provider: 'gemini' };
+      errors.push('Gemini returned an empty reply');
+    } catch {
+      errors.push('Gemini request failed');
+    }
+  }
+
+  for (const key of keys.groq) {
+    try {
+      const response = await fetch(GROQ_API_BASE, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+        },
+        signal: AbortSignal.timeout(25_000),
+        body: JSON.stringify({
+          model: 'llama-3.3-70b-versatile',
+          messages: [
+            { role: 'system', content: systemPrompt },
+            ...history,
+            { role: 'user', content: message },
+          ],
+          max_tokens: 700,
+          temperature: 0.6,
+        }),
+      });
+      if (!response.ok) {
+        errors.push(`Groq HTTP ${response.status}`);
+        continue;
+      }
+      const payload: unknown = await response.json();
+      const choices = payload && typeof payload === 'object' && 'choices' in payload
+        ? (payload as { choices?: Array<{ message?: { content?: unknown } }> }).choices
+        : undefined;
+      const content = choices?.[0]?.message?.content;
+      const reply = typeof content === 'string' ? content.trim() : '';
+      if (reply) return { reply: reply.slice(0, 5000), provider: 'groq' };
+      errors.push('Groq returned an empty reply');
+    } catch {
+      errors.push('Groq request failed');
+    }
+  }
+
+  console.error('[Office Chat] Configured chat providers failed:', [...new Set(errors)].join('; '));
+  throw new Error('Configured chat providers are unavailable.');
+}
+
 type OfficeShowRow = Record<string, unknown>;
 
 function isValidShowDate(value: unknown): value is string {
@@ -3518,6 +3674,44 @@ async function startServer() {
     }
     return next();
   };
+
+  app.post('/api/office/agent-chat', requireOfficeAccess, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const agentName = typeof req.body?.agent_name === 'string' ? req.body.agent_name.trim() : '';
+    const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+    const rawHistory: unknown = req.body?.history;
+    if (!Object.hasOwn(OFFICE_CHAT_PROFILES, agentName) || !message || message.length > 4000) {
+      return res.status(400).json({ error: 'Provide a supported agent_name and a message up to 4000 characters.' });
+    }
+
+    if (rawHistory !== undefined && !Array.isArray(rawHistory)) {
+      return res.status(400).json({ error: 'history must be an array of user and assistant messages.' });
+    }
+    const historyRows = Array.isArray(rawHistory) ? rawHistory.slice(-16) : [];
+    const history: OfficeChatMessage[] = [];
+    for (const row of historyRows) {
+      if (
+        !row ||
+        typeof row !== 'object' ||
+        !['user', 'assistant'].includes(String((row as Record<string, unknown>).role)) ||
+        typeof (row as Record<string, unknown>).content !== 'string' ||
+        ((row as Record<string, unknown>).content as string).length > 3000
+      ) {
+        return res.status(400).json({ error: 'Each history item must have a user or assistant role and content up to 3000 characters.' });
+      }
+      history.push({
+        role: (row as Record<string, unknown>).role as OfficeChatMessage['role'],
+        content: ((row as Record<string, unknown>).content as string).trim(),
+      });
+    }
+
+    try {
+      const result = await requestOfficeChatReply(agentName, message, history);
+      return res.json(result);
+    } catch {
+      return res.status(502).json({ error: 'Configured chat providers are unavailable. Please try again.' });
+    }
+  });
 
   app.get('/api/office/integrations', requireOfficeAccess, (_req, res) => {
     res.set('Cache-Control', 'no-store');
