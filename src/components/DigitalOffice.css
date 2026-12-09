@@ -1672,3 +1672,724 @@
     max-height: 150px;
   }
 }
+
+.digital-office .office-show-radar {
+  display: grid;
+  gap: 18px;
+  padding: clamp(16px, 2vw, 24px);
+  border: 1px solid rgba(238, 241, 250, 0.14);
+  border-radius: 20px;
+  background:
+    radial-gradient(ellipse at 2% 0%, rgba(200, 16, 46, 0.13), transparent 38%),
+    radial-gradient(ellipse at 100% 80%, rgba(212, 175, 55, 0.08), transparent 36%),
+    linear-gradient(145deg, rgba(35, 37, 48, 0.7), rgba(13, 15, 22, 0.8));
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.16), 0 18px 48px rgba(0, 0, 0, 0.3);
+}
+
+.office-radar-heading,
+.office-radar-toolbar,
+.office-show-list-header,
+.office-show-card-heading,
+.office-hotel-heading,
+.office-show-link-row,
+.office-quick-show-submit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.office-radar-heading h3 {
+  margin: 6px 0 0;
+  color: #f5f2eb;
+  font: 500 clamp(20px, 2.5vw, 27px)/1.12 "Inter", sans-serif;
+  letter-spacing: -0.035em;
+}
+
+.office-radar-heading h3 em {
+  color: #e2c35d;
+  font-family: "Playfair Display", Georgia, serif;
+  font-weight: 400;
+}
+
+.office-radar-heading p {
+  margin: 7px 0 0;
+  color: #a4a5ad;
+  font: 11px/1.5 "Inter", sans-serif;
+}
+
+.office-sync-sources,
+.office-pricing-upload,
+.office-copy-outreach {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid rgba(212, 175, 55, 0.36);
+  border-radius: 9px;
+  background: rgba(200, 16, 46, 0.14);
+  color: #f0d47a;
+  cursor: pointer;
+  font: 8px "JetBrains Mono", Consolas, monospace;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.office-sync-sources:hover:not(:disabled),
+.office-pricing-upload:hover,
+.office-copy-outreach:hover:not(:disabled) {
+  border-color: rgba(230, 196, 89, 0.72);
+  background: rgba(200, 16, 46, 0.24);
+  color: #fff0bd;
+}
+
+.office-sync-sources:disabled,
+.office-copy-outreach:disabled {
+  cursor: wait;
+  opacity: 0.56;
+}
+
+.office-integration-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.office-connector-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.105);
+  border-radius: 99px;
+  background: rgba(8, 10, 15, 0.48);
+  color: #b0b1b8;
+  font: 9px "Inter", sans-serif;
+}
+
+.office-connector-pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #d29d58;
+  box-shadow: 0 0 8px rgba(210, 157, 88, 0.42);
+}
+
+.office-connector-pill strong {
+  color: #b7a56f;
+  font: 7px "JetBrains Mono", Consolas, monospace;
+  letter-spacing: 0.06em;
+}
+
+.office-connector-pill.is-connected {
+  border-color: rgba(104, 224, 189, 0.22);
+}
+
+.office-connector-pill.is-connected i {
+  background: #68e0bd;
+  box-shadow: 0 0 9px rgba(104, 224, 189, 0.55);
+}
+
+.office-connector-pill.is-connected strong {
+  color: #8edbc0;
+}
+
+.office-source-note {
+  margin-left: auto;
+  color: #81838b;
+  font: 9px "Inter", sans-serif;
+}
+
+.office-radar-toolbar {
+  align-items: flex-start;
+}
+
+.office-show-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.office-show-filters button {
+  display: inline-flex;
+  min-height: 29px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.095);
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.035);
+  color: #a9aab1;
+  cursor: pointer;
+  font: 9px "Inter", sans-serif;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.office-show-filters button span {
+  color: #d8c275;
+  font: 8px "JetBrains Mono", Consolas, monospace;
+}
+
+.office-show-filters button:hover,
+.office-show-filters button.is-selected {
+  border-color: rgba(212, 175, 55, 0.42);
+  background: rgba(200, 16, 46, 0.17);
+  color: #fff0d0;
+}
+
+.office-pricing-upload {
+  position: relative;
+  flex: 0 0 auto;
+  border-color: rgba(104, 224, 189, 0.29);
+  background: rgba(104, 224, 189, 0.08);
+  color: #a1e5cd;
+  overflow: hidden;
+}
+
+.office-pricing-upload input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.office-quick-show-form {
+  display: grid;
+  gap: 13px;
+  padding: 15px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background: linear-gradient(120deg, rgba(255, 255, 255, 0.04), rgba(200, 16, 46, 0.045), rgba(255, 255, 255, 0.02));
+}
+
+.office-quick-form-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.office-quick-form-heading .office-control-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+
+.office-quick-form-heading strong,
+.office-quick-form-heading small {
+  display: block;
+}
+
+.office-quick-form-heading strong {
+  color: #f3efe6;
+  font: 600 11px "Inter", sans-serif;
+}
+
+.office-quick-form-heading small {
+  margin-top: 3px;
+  color: #9698a1;
+  font: 9px "Inter", sans-serif;
+}
+
+.office-quick-show-fields {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.4fr) minmax(130px, 1fr) minmax(120px, 0.85fr) minmax(145px, 0.85fr);
+  gap: 8px;
+}
+
+.office-quick-show-fields label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.office-quick-show-fields label > span,
+.office-show-controls label > span {
+  color: #bcb184;
+  font: 7px "JetBrains Mono", Consolas, monospace;
+  letter-spacing: 0.11em;
+}
+
+.office-quick-show-fields input,
+.office-quick-show-submit textarea,
+.office-show-controls select,
+.office-show-controls input,
+.office-show-link-row input {
+  min-width: 0;
+  border: 1px solid rgba(234, 237, 247, 0.13);
+  border-radius: 8px;
+  outline: none;
+  background: rgba(7, 9, 14, 0.66);
+  color: #f0eee8;
+  font: 10px "Inter", sans-serif;
+}
+
+.office-quick-show-fields input {
+  height: 34px;
+  padding: 0 9px;
+}
+
+.office-quick-show-fields input:focus,
+.office-quick-show-submit textarea:focus,
+.office-show-controls select:focus,
+.office-show-controls input:focus,
+.office-show-link-row input:focus {
+  border-color: rgba(212, 175, 55, 0.58);
+  box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.08);
+}
+
+.office-quick-show-submit {
+  align-items: stretch;
+}
+
+.office-quick-show-submit textarea {
+  min-height: 54px;
+  flex: 1 1 auto;
+  padding: 9px 10px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.office-quick-show-submit textarea::placeholder,
+.office-show-link-row input::placeholder {
+  color: #777983;
+}
+
+.office-quick-show-submit .office-send-order {
+  align-self: flex-end;
+  min-width: 130px;
+}
+
+.office-radar-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid rgba(104, 224, 189, 0.22);
+  border-radius: 9px;
+  background: rgba(104, 224, 189, 0.065);
+  color: #a9e3ce;
+  font: 10px/1.4 "Inter", sans-serif;
+}
+
+.office-radar-notice.is-error {
+  border-color: rgba(255, 119, 114, 0.25);
+  background: rgba(200, 16, 46, 0.12);
+  color: #ffaaa1;
+}
+
+.office-radar-notice > span {
+  flex: 1;
+}
+
+.office-radar-notice button {
+  display: grid;
+  width: 23px;
+  height: 23px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: currentColor;
+  cursor: pointer;
+}
+
+.office-show-list-header {
+  min-height: 22px;
+}
+
+.office-show-list-header > div {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+}
+
+.office-show-list-header strong {
+  color: #f1eee8;
+  font: 600 12px "Inter", sans-serif;
+}
+
+.office-show-list-header > div > span {
+  color: #9799a0;
+  font: 9px "JetBrains Mono", Consolas, monospace;
+}
+
+.office-show-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #d6bd67;
+  font: 7px "JetBrains Mono", Consolas, monospace;
+}
+
+.office-show-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.office-show-card {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 14px;
+  background:
+    linear-gradient(145deg, rgba(29, 31, 40, 0.84), rgba(9, 11, 17, 0.82)),
+    radial-gradient(ellipse at 100% 0%, rgba(212, 175, 55, 0.08), transparent 60%);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.office-show-card--critical {
+  border-color: rgba(200, 16, 46, 0.35);
+  box-shadow: inset 2px 0 rgba(200, 16, 46, 0.78), inset 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.office-show-card--warning {
+  border-color: rgba(212, 175, 55, 0.25);
+}
+
+.office-show-card-heading {
+  align-items: flex-start;
+}
+
+.office-show-title {
+  min-width: 0;
+}
+
+.office-urgency-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 22px;
+  padding: 0 7px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.045);
+  color: #c3c4ca;
+  font: 7px "JetBrains Mono", Consolas, monospace;
+  letter-spacing: 0.08em;
+}
+
+.office-urgency-badge.is-critical {
+  border-color: rgba(255, 100, 107, 0.33);
+  background: rgba(200, 16, 46, 0.16);
+  color: #ff9a9f;
+}
+
+.office-urgency-badge.is-warning {
+  border-color: rgba(212, 175, 55, 0.32);
+  color: #e9d27f;
+}
+
+.office-show-title h4 {
+  margin: 8px 0 5px;
+  color: #f1efe9;
+  font: 600 14px/1.25 "Inter", sans-serif;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.office-show-title p {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  color: #a0a2aa;
+  font: 9px/1.4 "Inter", sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.office-show-title p svg {
+  flex: 0 0 auto;
+  color: #d3b34d;
+}
+
+.office-show-delete {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.03);
+  color: #92949c;
+  cursor: pointer;
+}
+
+.office-show-delete:hover {
+  border-color: rgba(255, 119, 114, 0.42);
+  color: #ff9a9f;
+}
+
+.office-show-facts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.office-show-facts > span {
+  display: inline-flex;
+  min-height: 25px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.03);
+  color: #b5b6bc;
+  font: 8px "Inter", sans-serif;
+}
+
+.office-show-facts .office-cancellation-badge {
+  border-color: rgba(212, 175, 55, 0.27);
+  color: #e5ce7e;
+}
+
+.office-show-facts .office-no-deadline {
+  color: #81838b;
+}
+
+.office-hotel-comparison {
+  display: grid;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid rgba(212, 175, 55, 0.14);
+  border-radius: 10px;
+  background: rgba(4, 6, 10, 0.33);
+}
+
+.office-hotel-heading > div {
+  min-width: 0;
+}
+
+.office-hotel-heading strong,
+.office-hotel-heading small {
+  display: block;
+}
+
+.office-hotel-heading strong {
+  overflow: hidden;
+  color: #ded8c4;
+  font: 600 9px "Inter", sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.office-hotel-heading small {
+  margin-top: 4px;
+  color: #96979e;
+  font: 8px "Inter", sans-serif;
+}
+
+.office-hotel-tag {
+  flex: 0 0 auto;
+  color: #bba963;
+  font: 7px "JetBrains Mono", Consolas, monospace;
+  letter-spacing: 0.09em;
+}
+
+.office-rate-pair {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.office-rate-pair > div {
+  display: grid;
+  gap: 4px;
+  padding: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.office-rate-pair > div > span {
+  color: #96979e;
+  font: 7px "JetBrains Mono", Consolas, monospace;
+  letter-spacing: 0.08em;
+}
+
+.office-rate-pair > div > strong {
+  color: #ebe8de;
+  font: 600 11px "Inter", sans-serif;
+}
+
+.office-rate-pair > div.is-exclusive {
+  border-color: rgba(104, 224, 189, 0.2);
+  background: rgba(104, 224, 189, 0.05);
+}
+
+.office-rate-pair > div.is-exclusive > span,
+.office-rate-pair > div.is-exclusive > strong {
+  color: #9ce0c6;
+}
+
+.office-show-controls {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.office-show-controls label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.office-show-controls select,
+.office-show-controls input {
+  width: 100%;
+  height: 31px;
+  padding: 0 7px;
+  font-size: 8px;
+}
+
+.office-show-controls select:disabled,
+.office-show-controls input:disabled {
+  opacity: 0.55;
+}
+
+.office-show-link-row {
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.office-show-link-row label {
+  display: flex;
+  min-width: 160px;
+  flex: 1 1 180px;
+  align-items: center;
+  gap: 7px;
+  color: #c6ae61;
+}
+
+.office-show-link-row label svg {
+  flex: 0 0 auto;
+}
+
+.office-show-link-row input {
+  width: 100%;
+  height: 31px;
+  padding: 0 8px;
+  font-size: 8px;
+}
+
+.office-signnow-status {
+  max-width: 110px;
+  overflow: hidden;
+  color: #8edbc0;
+  font: 8px "Inter", sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.office-copy-outreach {
+  min-height: 31px;
+  padding: 0 8px;
+  font-size: 7px;
+}
+
+.office-show-empty {
+  display: grid;
+  min-height: 140px;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  border: 1px dashed rgba(212, 175, 55, 0.18);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.02);
+  color: #cbb66b;
+  text-align: center;
+}
+
+.office-show-empty strong {
+  color: #ddd9ce;
+  font: 500 11px "Inter", sans-serif;
+}
+
+.office-show-empty span {
+  color: #93959d;
+  font: 9px "Inter", sans-serif;
+}
+
+@media (max-width: 900px) {
+  .office-show-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .office-quick-show-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .office-radar-heading,
+  .office-radar-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .office-sync-sources,
+  .office-pricing-upload {
+    width: 100%;
+  }
+
+  .office-show-filters {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    padding-bottom: 3px;
+    scrollbar-width: thin;
+  }
+
+  .office-show-filters button {
+    flex: 0 0 auto;
+  }
+
+  .office-source-note {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+
+  .office-quick-show-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .office-quick-show-submit {
+    flex-direction: column;
+  }
+
+  .office-quick-show-submit .office-send-order {
+    width: 100%;
+  }
+
+  .office-show-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .office-show-link-row {
+    align-items: stretch;
+  }
+
+  .office-copy-outreach {
+    flex: 1 0 100%;
+  }
+
+  .office-show-radar {
+    padding: 14px;
+    border-radius: 16px;
+  }
+}

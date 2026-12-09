@@ -58,6 +58,585 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import mysql from "mysql2/promise";
+
+// server/showOperations.ts
+import * as XLSX from "xlsx";
+function cellText(value) {
+  return value == null ? "" : String(value).trim();
+}
+function normalized(value) {
+  return cellText(value).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+function parseMoney(value) {
+  const raw = cellText(value);
+  if (!raw || /^(?:-|n\/?a|none)$/i.test(raw)) return null;
+  const amount = Number(raw.replace(/[,$\s]/g, ""));
+  return Number.isFinite(amount) && amount >= 0 ? amount : null;
+}
+function parseDate(value, defaultYear) {
+  const text = value.trim().replace(/[–—]/g, "-");
+  if (!text) return null;
+  const iso = text.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
+  if (iso) {
+    const year = Number(iso[1]);
+    const month = Number(iso[2]);
+    const day = Number(iso[3]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date.toISOString().slice(0, 10) : null;
+  }
+  const numeric = text.match(/\b(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})\b/);
+  if (numeric) {
+    const year = Number(numeric[3].length === 2 ? `20${numeric[3]}` : numeric[3]);
+    const month = Number(numeric[1]);
+    const day = Number(numeric[2]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date.toISOString().slice(0, 10) : null;
+  }
+  const monthDate = text.match(/\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})(?:,?\s+(20\d{2}))?/i);
+  if (!monthDate) return null;
+  const parsed = /* @__PURE__ */ new Date(`${monthDate[1]} ${monthDate[2]}, ${monthDate[3] || defaultYear || (/* @__PURE__ */ new Date()).getUTCFullYear()} UTC`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
+}
+function parseDateRange(text) {
+  const value = text.replace(/[–—]/g, "-");
+  const numericRange = value.match(/\b(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\s*(?:to|-)\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\b/i);
+  if (numericRange) {
+    return { start: parseDate(numericRange[1]), end: parseDate(numericRange[2]) };
+  }
+  const monthRange = value.match(/\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})\s*(?:to|-)\s*(?:(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s*)?(\d{1,2})(?:,?\s*(20\d{2}))?/i);
+  if (monthRange) {
+    const year = Number(monthRange[5] || (/* @__PURE__ */ new Date()).getUTCFullYear());
+    const start = parseDate(`${monthRange[1]} ${monthRange[2]}, ${year}`);
+    const end = parseDate(`${monthRange[3] || monthRange[1]} ${monthRange[4]}, ${year}`);
+    return { start, end };
+  }
+  const single = parseDate(value);
+  return { start: single, end: null };
+}
+function matchLabel(text, labels) {
+  const escaped = labels.map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const match = text.match(new RegExp(`(?:${escaped})\\s*[:\\-]\\s*([^\\r\\n|]+)`, "i"));
+  return match?.[1]?.trim() || "";
+}
+function parseShowPricingXlsx(filename, base64) {
+  const encoded = base64.replace(/^data:.*?;base64,/i, "").replace(/\s/g, "");
+  if (!encoded || encoded.length > 14e6 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
+    throw new Error("Provide a valid .xlsx file with a maximum size of 10 MB.");
+  }
+  const buffer = Buffer.from(encoded, "base64");
+  if (buffer.length === 0 || buffer.length > 10 * 1024 * 1024) {
+    throw new Error("Provide a valid .xlsx file with a maximum size of 10 MB.");
+  }
+  const workbook = XLSX.read(buffer, { type: "buffer", cellDates: true });
+  let grid = [];
+  let headerIndex = -1;
+  let headerColumns = {};
+  for (const sheetName of workbook.SheetNames) {
+    const sheet = workbook.Sheets[sheetName];
+    const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: "" });
+    const candidateIndex = rows.findIndex((row) => {
+      const labels = row.map(normalized);
+      return labels.some((label) => label === "hotel" || label === "hotel name") && labels.some((label) => label === "con" || label.includes("con rate")) && labels.some((label) => label === "tbo" || label.includes("tbo rate"));
+    });
+    if (candidateIndex >= 0) {
+      grid = rows;
+      headerIndex = candidateIndex;
+      headerColumns = {};
+      rows[candidateIndex].forEach((value, index) => {
+        const label = normalized(value);
+        if (label === "hotel" || label === "hotel name") headerColumns.hotel = index;
+        if (label === "address" || label === "hotel address") headerColumns.address = index;
+        if (label === "rating" || label === "stars") headerColumns.rating = index;
+        if (label === "distance" || label.includes("distance")) headerColumns.distance = index;
+        if (label === "con" || label.includes("con rate")) headerColumns.con = index;
+        if (label === "tbo" || label.includes("tbo rate")) headerColumns.tbo = index;
+        if (label === "nights" || label.includes("night")) headerColumns.nights = index;
+      });
+      break;
+    }
+  }
+  if (headerIndex < 0) {
+    throw new Error("No hotel pricing table with Hotel, Con, and TBO columns was found.");
+  }
+  const hotels = [];
+  const footerRows = [];
+  for (const row of grid.slice(headerIndex + 1)) {
+    const line = row.map(cellText).filter(Boolean).join(" | ");
+    if (!line) continue;
+    const hotelName = cellText(row[headerColumns.hotel]);
+    const conRate = parseMoney(row[headerColumns.con]);
+    const tboRate = parseMoney(row[headerColumns.tbo]);
+    if (hotelName && (conRate !== null || tboRate !== null)) {
+      hotels.push({
+        hotel_name: hotelName,
+        hotel_address: cellText(row[headerColumns.address]),
+        rating: cellText(row[headerColumns.rating]),
+        distance: cellText(row[headerColumns.distance]),
+        con_rate: conRate,
+        tbo_rate: tboRate,
+        exclusive_rate: conRate === null ? tboRate : tboRate === null ? conRate : Math.min(conRate, tboRate),
+        regular_rate: conRate === null ? tboRate : tboRate === null ? conRate : Math.max(conRate, tboRate),
+        nights: Number.isFinite(Number(row[headerColumns.nights])) && Number(row[headerColumns.nights]) > 0 ? Number(row[headerColumns.nights]) : null
+      });
+    } else {
+      footerRows.push(line);
+    }
+  }
+  if (!hotels.length) throw new Error("The pricing table did not contain any hotel rates.");
+  const footer = footerRows.join("\n");
+  const showName = matchLabel(footer, ["Show Name", "Trade Show", "Event"]) || footerRows.find((line) => !/^(?:venue|city|show dates|priced from|nights?)\s*[:\-]/i.test(line))?.split("|")[0]?.trim() || filename.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+  const venue = matchLabel(footer, ["Venue", "Convention Center", "Location"]);
+  const city = matchLabel(footer, ["City"]);
+  const labeledDates = matchLabel(footer, ["Show Dates", "Dates"]);
+  const pricedFrom = matchLabel(footer, ["Priced from"]);
+  const dateRange = parseDateRange(labeledDates || pricedFrom || footer);
+  const nightsMatch = footer.match(/\b(\d+)\s*nights?\b/i);
+  const nights = nightsMatch ? Number(nightsMatch[1]) : hotels.find((hotel) => hotel.nights)?.nights ?? null;
+  const preferredHotel = hotels.filter((hotel) => hotel.exclusive_rate !== null).sort((left, right) => (left.exclusive_rate ?? Number.MAX_SAFE_INTEGER) - (right.exclusive_rate ?? Number.MAX_SAFE_INTEGER))[0] || hotels[0];
+  const money = (amount) => amount === null ? "\u2014" : `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
+  const mailshakeCopy = preferredHotel.exclusive_rate === null || preferredHotel.regular_rate === null ? "CLICK HERE TO SECURE YOUR ROOM" : `Exclusive Rate: ${money(preferredHotel.exclusive_rate)} per night (Regular Rate: ${money(preferredHotel.regular_rate)})
+CLICK HERE TO SECURE YOUR ROOM`;
+  return {
+    show_name: showName,
+    venue,
+    city,
+    start_date: dateRange.start,
+    end_date: dateRange.end,
+    nights,
+    hotel_name: preferredHotel.hotel_name,
+    hotel_address: preferredHotel.hotel_address,
+    hotel_rating: preferredHotel.rating,
+    hotel_distance: preferredHotel.distance,
+    con_rate: preferredHotel.con_rate,
+    tbo_rate: preferredHotel.tbo_rate,
+    exclusive_rate: preferredHotel.exclusive_rate,
+    regular_rate: preferredHotel.regular_rate,
+    hotel_options: hotels,
+    mailshake_copy: mailshakeCopy
+  };
+}
+function extractCancellationDeadline(text) {
+  const lines = text.split(/\r?\n/);
+  const cancellationIndex = lines.findIndex((line) => /\b(TBO|Travellanda)\b/i.test(line) && /(?:free\s*cancell?ation|cancell?ation|cancel\s*by|deadline)/i.test(line));
+  if (cancellationIndex < 0) return null;
+  const cancellationText = `${lines[cancellationIndex]} ${lines[cancellationIndex + 1] || ""}`;
+  const providerMatch = cancellationText.match(/\b(TBO|Travellanda)\b/i);
+  if (!providerMatch) return null;
+  const date = parseDateRange(cancellationText).start;
+  return date ? { provider: providerMatch[1].toLowerCase() === "tbo" ? "TBO" : "Travellanda", date } : null;
+}
+function inferShowName(text) {
+  return matchLabel(text, ["Show Name", "Trade Show", "Exhibition", "Event"]);
+}
+
+// server/officeIntegrations.ts
+import { connect as connectTls } from "node:tls";
+var requestTimeout = 2e4;
+function hasEnv(names) {
+  return names.every((name) => Boolean(process.env[name]?.trim()));
+}
+function hasGmailOauth() {
+  return hasEnv(["GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN"]);
+}
+function hasGmailImap() {
+  return hasEnv(["GMAIL_IMAP_HOST", "GMAIL_IMAP_USER", "GMAIL_IMAP_PASS"]);
+}
+function hasOutlookGraph() {
+  return hasEnv(["OUTLOOK_TENANT_ID", "OUTLOOK_CLIENT_ID", "OUTLOOK_CLIENT_SECRET", "OUTLOOK_USER_EMAIL"]);
+}
+function hasOutlookImap() {
+  return hasEnv(["OUTLOOK_IMAP_HOST", "OUTLOOK_IMAP_USER", "OUTLOOK_IMAP_PASS"]);
+}
+function getOfficeIntegrationFlags() {
+  return {
+    gmail: hasGmailOauth() || hasGmailImap(),
+    outlook: hasOutlookGraph() || hasOutlookImap(),
+    mailshake: Boolean(process.env.MAILSHAKE_API_KEY?.trim()),
+    signnow: Boolean(process.env.SIGNNOW_ACCESS_TOKEN?.trim())
+  };
+}
+async function readJsonResponse(response, provider) {
+  if (!response.ok) throw new Error(`${provider} returned HTTP ${response.status}.`);
+  const payload = await response.json();
+  if (!payload || typeof payload !== "object") throw new Error(`${provider} returned an invalid response.`);
+  return payload;
+}
+function decodeBase64Url(value) {
+  return Buffer.from(value.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+}
+function decodeQuotedPrintable(value) {
+  return value.replace(/=\r?\n/g, "").replace(/=([A-Fa-f0-9]{2})/g, (_match, hex) => String.fromCharCode(parseInt(hex, 16)));
+}
+function decodeMimeValue(value, encoding) {
+  if (/base64/i.test(encoding)) return Buffer.from(value.replace(/\s/g, ""), "base64");
+  if (/quoted-printable/i.test(encoding)) return Buffer.from(decodeQuotedPrintable(value), "binary");
+  return Buffer.from(value, "utf8");
+}
+function splitHeaderBody(source) {
+  const separator = source.search(/\r?\n\r?\n/);
+  if (separator < 0) return [source, ""];
+  const match = source.slice(separator).match(/^\r?\n\r?\n/);
+  const offset = match?.[0].length || 2;
+  return [source.slice(0, separator), source.slice(separator + offset)];
+}
+function readHeaders(raw) {
+  const headers = {};
+  const unfolded = raw.replace(/\r?\n[ \t]+/g, " ");
+  for (const line of unfolded.split(/\r?\n/)) {
+    const split = line.indexOf(":");
+    if (split > 0) headers[line.slice(0, split).trim().toLowerCase()] = line.slice(split + 1).trim();
+  }
+  return headers;
+}
+function parameter(value, name) {
+  const match = value.match(new RegExp(`(?:^|;)\\s*${name}\\s*=\\s*(?:"([^"]+)"|([^;\\s]+))`, "i"));
+  return (match?.[1] || match?.[2] || "").trim();
+}
+function decodeMimeHeader(value) {
+  return value.replace(/=\?([^?]+)\?([bq])\?([^?]*)\?=/gi, (_all, charset, mode, content) => {
+    try {
+      const buffer = mode.toLowerCase() === "b" ? Buffer.from(content, "base64") : Buffer.from(decodeQuotedPrintable(content.replace(/_/g, " ")), "binary");
+      return new TextDecoder(charset).decode(buffer);
+    } catch {
+      return content;
+    }
+  });
+}
+function parseMimeParts(source) {
+  const [rawHeaders, content] = splitHeaderBody(source);
+  const headers = readHeaders(rawHeaders);
+  const contentType = headers["content-type"] || "text/plain";
+  const boundary = parameter(contentType, "boundary");
+  if (/multipart\//i.test(contentType) && boundary) {
+    const bodyParts = [];
+    const attachments = [];
+    const delimiter = `--${boundary}`;
+    for (const part of content.split(delimiter).slice(1)) {
+      if (part.startsWith("--")) break;
+      const parsed = parseMimeParts(part.replace(/^\r?\n/, "").replace(/\r?\n$/, ""));
+      if (parsed.body) bodyParts.push(parsed.body);
+      attachments.push(...parsed.attachments);
+    }
+    return { body: bodyParts.join("\n"), attachments };
+  }
+  const disposition = headers["content-disposition"] || "";
+  const filename = decodeMimeHeader(parameter(disposition, "filename") || parameter(contentType, "name"));
+  const transferEncoding = headers["content-transfer-encoding"] || "";
+  const decoded = decodeMimePartsText(content, transferEncoding);
+  if (filename && /\.xlsx?$/i.test(filename)) {
+    return { body: "", attachments: [{ filename, base64: decoded.toString("base64") }] };
+  }
+  if (/^text\/plain/i.test(contentType)) return { body: decoded.toString("utf8"), attachments: [] };
+  if (/^text\/html/i.test(contentType)) {
+    return { body: decoded.toString("utf8").replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim(), attachments: [] };
+  }
+  return { body: "", attachments: [] };
+}
+function decodeMimePartsText(content, encoding) {
+  return decodeMimeValue(content.replace(/\r?\n--[^\r\n]+$/, "").trim(), encoding);
+}
+function quoteImap(value) {
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+async function fetchImapMessages(host, port, username, password) {
+  let pending = Buffer.alloc(0);
+  let socketFailure = null;
+  const dataWaiters = [];
+  const socket = await new Promise((resolve, reject) => {
+    const connection = connectTls({ host, port, servername: host });
+    connection.on("data", (chunk) => {
+      pending = Buffer.concat([pending, chunk]);
+      dataWaiters.splice(0).forEach((waiter) => waiter.resolve());
+    });
+    connection.on("error", (error) => {
+      socketFailure = error;
+      dataWaiters.splice(0).forEach((waiter) => waiter.reject(error));
+      reject(error);
+    });
+    connection.once("secureConnect", () => resolve(connection));
+    connection.setTimeout(requestTimeout, () => connection.destroy(new Error("IMAP connection timed out.")));
+  });
+  const waitForData = () => new Promise((resolve, reject) => {
+    if (socketFailure) {
+      reject(socketFailure);
+      return;
+    }
+    dataWaiters.push({ resolve, reject });
+  });
+  let sequence = 0;
+  const readResponse = async (tag) => {
+    const marker = new RegExp(`(?:^|\\r\\n)${tag} (?:OK|NO|BAD)[^\\r\\n]*\\r\\n`);
+    while (true) {
+      const text = pending.toString("latin1");
+      const match = marker.exec(text);
+      if (match) {
+        const end = match.index + match[0].length;
+        const response = pending.subarray(0, end);
+        pending = pending.subarray(end);
+        if (!new RegExp(`(?:^|\\r\\n)${tag} OK\\b`).test(response.toString("latin1"))) {
+          throw new Error("IMAP server rejected a mailbox command.");
+        }
+        return response;
+      }
+      await waitForData();
+    }
+  };
+  const command = async (text) => {
+    const tag = `A${String(++sequence).padStart(3, "0")}`;
+    socket.write(`${tag} ${text}\r
+`);
+    return readResponse(tag);
+  };
+  const readGreeting = async () => {
+    while (!/\r\n/.test(pending.toString("latin1"))) {
+      await waitForData();
+    }
+    const greeting = pending.toString("latin1").split("\r\n")[0];
+    if (!/^\* (?:OK|PREAUTH)\b/i.test(greeting)) throw new Error("IMAP server did not send a valid greeting.");
+    const end = pending.indexOf("\r\n") + 2;
+    pending = pending.subarray(end);
+  };
+  try {
+    await readGreeting();
+    await command(`LOGIN ${quoteImap(username)} ${quoteImap(password)}`);
+    await command("SELECT INBOX");
+    const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1e3).toLocaleDateString("en-GB", { timeZone: "UTC", day: "2-digit", month: "short", year: "numeric" }).replace(/ /g, "-");
+    const search = (await command(`SEARCH SINCE ${since}`)).toString("latin1");
+    const ids = (search.match(/\* SEARCH([^\r\n]*)/)?.[1] || "").trim().split(/\s+/).filter(Boolean).slice(-20);
+    if (!ids.length) return [];
+    const response = await command(`FETCH ${ids.join(",")} (BODY.PEEK[])`);
+    const responseLatin1 = response.toString("latin1");
+    const attachments = [];
+    const literalMarker = /\{(\d+)\}\r\n/g;
+    let marker;
+    while (marker = literalMarker.exec(responseLatin1)) {
+      const start = marker.index + marker[0].length;
+      const length = Number(marker[1]);
+      if (!Number.isSafeInteger(length) || length < 0 || start + length > response.length) continue;
+      const source = response.subarray(start, start + length).toString("utf8");
+      const [rawHeaders] = splitHeaderBody(source);
+      const headers = readHeaders(rawHeaders);
+      const parsed = parseMimeParts(source);
+      const receivedAt = headers.date ? Date.parse(headers.date) : NaN;
+      attachments.push({
+        subject: decodeMimeHeader(headers.subject || "(no subject)"),
+        body: parsed.body.slice(0, 3e4),
+        received_at: Number.isFinite(receivedAt) ? new Date(receivedAt).toISOString() : (/* @__PURE__ */ new Date()).toISOString(),
+        attachments: parsed.attachments
+      });
+    }
+    return attachments;
+  } finally {
+    try {
+      await command("LOGOUT");
+    } catch {
+      socket.destroy();
+    }
+    socket.end();
+  }
+}
+function collectGmailParts(part, output) {
+  output.push(part);
+  if (Array.isArray(part.parts)) {
+    for (const child of part.parts) {
+      if (child && typeof child === "object") collectGmailParts(child, output);
+    }
+  }
+}
+async function gmailOauthMessages() {
+  const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: process.env.GMAIL_CLIENT_ID || "",
+      client_secret: process.env.GMAIL_CLIENT_SECRET || "",
+      refresh_token: process.env.GMAIL_REFRESH_TOKEN || "",
+      grant_type: "refresh_token"
+    }),
+    signal: AbortSignal.timeout(requestTimeout)
+  });
+  const token = await readJsonResponse(tokenResponse, "Gmail OAuth");
+  if (typeof token.access_token !== "string") throw new Error("Gmail OAuth did not return an access token.");
+  const headers = { Authorization: `Bearer ${token.access_token}` };
+  const listUrl = new URL("https://gmail.googleapis.com/gmail/v1/users/me/messages");
+  listUrl.searchParams.set("q", "newer_than:90d");
+  listUrl.searchParams.set("maxResults", "20");
+  const messageList = await readJsonResponse(await fetch(listUrl, { headers, signal: AbortSignal.timeout(requestTimeout) }), "Gmail");
+  const messages = Array.isArray(messageList.messages) ? messageList.messages : [];
+  return Promise.all(messages.slice(0, 20).map(async (item) => {
+    const id = typeof item?.id === "string" ? item.id : "";
+    if (!id) throw new Error("Gmail returned a message without an ID.");
+    const messageUrl = new URL(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(id)}`);
+    messageUrl.searchParams.set("format", "full");
+    const message = await readJsonResponse(await fetch(messageUrl, { headers, signal: AbortSignal.timeout(requestTimeout) }), "Gmail");
+    const payload = message.payload && typeof message.payload === "object" ? message.payload : {};
+    const allParts = [];
+    collectGmailParts(payload, allParts);
+    const messageHeaders = Array.isArray(payload.headers) ? payload.headers : [];
+    const subject = String(messageHeaders.find((header) => String(header.name).toLowerCase() === "subject")?.value || "(no subject)");
+    const body = allParts.filter((part) => part.mimeType === "text/plain" && part.body && typeof part.body === "object").map((part) => {
+      const data = part.body.data;
+      return typeof data === "string" ? decodeBase64Url(data) : "";
+    }).join("\n").slice(0, 3e4);
+    const attachments = await Promise.all(allParts.flatMap((part) => {
+      const filename = typeof part.filename === "string" ? part.filename : "";
+      const bodyPart = part.body && typeof part.body === "object" ? part.body : {};
+      const attachmentId = typeof bodyPart.attachmentId === "string" ? bodyPart.attachmentId : "";
+      if (!filename || !/\.xlsx?$/i.test(filename) || !attachmentId) return [];
+      return [async () => {
+        const attachmentUrl = new URL(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}`);
+        const attachment = await readJsonResponse(await fetch(attachmentUrl, { headers, signal: AbortSignal.timeout(requestTimeout) }), "Gmail");
+        return { filename, base64: String(attachment.data || "") };
+      }];
+    }).map((getAttachment) => getAttachment()));
+    return {
+      subject,
+      body,
+      received_at: typeof message.internalDate === "string" && Number.isFinite(Number(message.internalDate)) ? new Date(Number(message.internalDate)).toISOString() : (/* @__PURE__ */ new Date()).toISOString(),
+      attachments
+    };
+  }));
+}
+async function fetchGmailMessages() {
+  if (hasGmailOauth()) {
+    try {
+      return await gmailOauthMessages();
+    } catch (error) {
+      if (!hasGmailImap()) throw error;
+    }
+  }
+  if (hasGmailImap()) {
+    return fetchImapMessages(
+      process.env.GMAIL_IMAP_HOST || "",
+      Number(process.env.GMAIL_IMAP_PORT) || 993,
+      process.env.GMAIL_IMAP_USER || "",
+      process.env.GMAIL_IMAP_PASS || ""
+    );
+  }
+  return [];
+}
+async function outlookGraphMessages() {
+  const tokenResponse = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(process.env.OUTLOOK_TENANT_ID || "")}/oauth2/v2.0/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: process.env.OUTLOOK_CLIENT_ID || "",
+      client_secret: process.env.OUTLOOK_CLIENT_SECRET || "",
+      scope: "https://graph.microsoft.com/.default",
+      grant_type: "client_credentials"
+    }),
+    signal: AbortSignal.timeout(requestTimeout)
+  });
+  const token = await readJsonResponse(tokenResponse, "Microsoft Graph OAuth");
+  if (typeof token.access_token !== "string") throw new Error("Microsoft Graph OAuth did not return an access token.");
+  const headers = { Authorization: `Bearer ${token.access_token}` };
+  const messagesUrl = new URL(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(process.env.OUTLOOK_USER_EMAIL || "")}/mailFolders/inbox/messages`);
+  messagesUrl.searchParams.set("$top", "20");
+  messagesUrl.searchParams.set("$orderby", "receivedDateTime desc");
+  messagesUrl.searchParams.set("$select", "subject,body,receivedDateTime,hasAttachments");
+  messagesUrl.searchParams.set("$expand", "attachments($select=name,contentType,contentBytes)");
+  const payload = await readJsonResponse(await fetch(messagesUrl, { headers, signal: AbortSignal.timeout(requestTimeout) }), "Microsoft Graph");
+  const rows = Array.isArray(payload.value) ? payload.value : [];
+  return rows.map((row) => {
+    const item = row && typeof row === "object" ? row : {};
+    const bodyData = item.body && typeof item.body === "object" ? item.body : {};
+    const body = String(bodyData.content || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
+    const attachmentRows = item.attachments && typeof item.attachments === "object" && "value" in item.attachments ? item.attachments.value : item.attachments;
+    const attachments = Array.isArray(attachmentRows) ? attachmentRows.flatMap((attachment) => {
+      if (!attachment || typeof attachment !== "object") return [];
+      const file = attachment;
+      return typeof file.name === "string" && /\.xlsx?$/i.test(file.name) && typeof file.contentBytes === "string" ? [{ filename: file.name, base64: file.contentBytes }] : [];
+    }) : [];
+    return {
+      subject: String(item.subject || "(no subject)"),
+      body: body.slice(0, 3e4),
+      received_at: typeof item.receivedDateTime === "string" ? item.receivedDateTime : (/* @__PURE__ */ new Date()).toISOString(),
+      attachments
+    };
+  });
+}
+async function fetchOutlookMessages() {
+  if (hasOutlookGraph()) {
+    try {
+      return await outlookGraphMessages();
+    } catch (error) {
+      if (!hasOutlookImap()) throw error;
+    }
+  }
+  if (hasOutlookImap()) {
+    return fetchImapMessages(
+      process.env.OUTLOOK_IMAP_HOST || "",
+      Number(process.env.OUTLOOK_IMAP_PORT) || 993,
+      process.env.OUTLOOK_IMAP_USER || "",
+      process.env.OUTLOOK_IMAP_PASS || ""
+    );
+  }
+  return [];
+}
+async function fetchMailshake(path2, parameters = {}) {
+  const url = new URL(`https://api.mailshake.com/2017-04-01/${path2.replace(/^\/+/, "")}`);
+  Object.entries(parameters).forEach(([key, value]) => url.searchParams.set(key, value));
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${process.env.MAILSHAKE_API_KEY || ""}` },
+    signal: AbortSignal.timeout(requestTimeout)
+  });
+  return readJsonResponse(response, "Mailshake");
+}
+async function fetchSignNowDocuments() {
+  const url = new URL("https://api.signnow.com/user/documents");
+  url.searchParams.set("sortby", "recently_used");
+  url.searchParams.set("order", "desc");
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${process.env.SIGNNOW_ACCESS_TOKEN || ""}` },
+    signal: AbortSignal.timeout(requestTimeout)
+  });
+  if (!response.ok) throw new Error(`SignNow returned HTTP ${response.status}.`);
+  const payload = await response.json();
+  if (Array.isArray(payload)) {
+    return payload.filter((row) => Boolean(row) && typeof row === "object");
+  }
+  if (payload && typeof payload === "object") {
+    const documents = payload.documents;
+    return Array.isArray(documents) ? documents.filter((row) => Boolean(row) && typeof row === "object") : [];
+  }
+  throw new Error("SignNow returned an invalid response.");
+}
+function extractSignNowLink(record) {
+  const candidates = [
+    record.signing_link,
+    record.invite_link,
+    record.link,
+    record.url,
+    record.document_url
+  ];
+  const inviteRows = Array.isArray(record.field_invites) ? record.field_invites : [];
+  for (const invite of inviteRows) {
+    if (invite && typeof invite === "object") {
+      const row = invite;
+      candidates.push(row.signing_link, row.invite_link, row.link, row.url);
+    }
+  }
+  const found = candidates.find((candidate) => typeof candidate === "string" && /^https?:\/\//i.test(candidate));
+  return typeof found === "string" ? found : "";
+}
+function extractSignNowDocumentName(record) {
+  return String(record.document_name || record.name || record.original_filename || "").trim();
+}
+function extractSignNowDocumentId(record) {
+  return String(record.id || record.document_id || "").trim();
+}
+function extractSignNowStatus(record) {
+  const invites = Array.isArray(record.field_invites) ? record.field_invites : [];
+  const statuses = invites.flatMap((invite) => {
+    if (!invite || typeof invite !== "object") return [];
+    const row = invite;
+    const status = row.status ?? row.invite_status;
+    return typeof status === "string" ? [status] : [];
+  });
+  return statuses[0] || "";
+}
+
+// server.ts
 dotenvConfig({ path: ".env.local" });
 dotenvConfig({ path: ".env" });
 var __filename = fileURLToPath(import.meta.url);
@@ -123,6 +702,197 @@ function hasOfficeAccess(cookieHeader, apiKeyHeader) {
   const validSession = hasValidOfficeSession(cookieHeader);
   const validApiKey = typeof apiKeyHeader === "string" && secretsMatch(apiKeyHeader, officeConfig.apiKey);
   return validSession || validApiKey;
+}
+function isValidShowDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = /* @__PURE__ */ new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+function daysUntil(value) {
+  if (!isValidShowDate(value)) return null;
+  const date = Date.parse(`${value}T00:00:00Z`);
+  const today = Date.parse(`${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}T00:00:00Z`);
+  return Math.ceil((date - today) / 864e5);
+}
+function enrichShowRow(row) {
+  const daysUntilShow = daysUntil(row.start_date);
+  const daysUntilCancellation = daysUntil(row.cancellation_deadline);
+  const urgency = daysUntilShow !== null && daysUntilShow < 30 || daysUntilCancellation !== null && daysUntilCancellation <= 5 ? "critical" : daysUntilShow !== null && daysUntilShow < 60 ? "warning" : "normal";
+  return {
+    ...row,
+    days_until_show: daysUntilShow,
+    days_until_cancellation: daysUntilCancellation,
+    urgency,
+    is_unworked: row.pricing_status === "pending_pricing" || row.mailshake_status === "not_started"
+  };
+}
+function normalizeShowName(value) {
+  return value.toLocaleLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+function extractShowEmailDetails(text) {
+  const get = (labels) => {
+    for (const label of labels) {
+      const match = text.match(new RegExp(`(?:^|\\n)\\s*${label}\\s*[:\\-]\\s*([^\\r\\n]+)`, "i"));
+      if (match?.[1]) return match[1].trim();
+    }
+    return "";
+  };
+  const showName = inferShowName(text) || get(["Subject"]);
+  const datesText = get(["Show Dates", "Dates", "Event Dates"]);
+  const dateRange = parseDateRange(datesText);
+  const cancellation = extractCancellationDeadline(text);
+  const signNowLink = text.match(/https?:\/\/[^\s<>"']+/i)?.[0] || "";
+  return {
+    show_name: showName,
+    venue: get(["Venue", "Convention Center"]),
+    city: get(["City"]),
+    start_date: dateRange.start,
+    end_date: dateRange.end,
+    cancellation_provider: cancellation?.provider || null,
+    cancellation_deadline: cancellation?.date || null,
+    signnow_link: /^https?:\/\//i.test(signNowLink) ? signNowLink : null
+  };
+}
+function isHttpUrl(value) {
+  if (typeof value !== "string" || value.length > 2048) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+function moneyValue(value) {
+  if (value === null || value === void 0 || value === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : null;
+}
+function stringValue(value, maximum = 500) {
+  if (value === null || value === void 0) return null;
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  return text.length <= maximum ? text : null;
+}
+function listFromPayload(payload, keys) {
+  for (const key of keys) {
+    const value = payload[key];
+    if (Array.isArray(value)) return value.filter((row) => Boolean(row) && typeof row === "object");
+  }
+  return [];
+}
+function mailshakeCampaignId(row) {
+  return String(row.campaignID ?? row.campaignId ?? row.id ?? "");
+}
+function mailshakeCampaignName(row) {
+  return String(row.name ?? row.title ?? row.campaignName ?? "");
+}
+function matchShowName(candidate, rows) {
+  const normalizedCandidate = normalizeShowName(candidate);
+  if (!normalizedCandidate) return void 0;
+  return rows.find((row) => {
+    const name = normalizeShowName(String(row.show_name || ""));
+    return name && (name === normalizedCandidate || normalizedCandidate.includes(name) || name.includes(normalizedCandidate));
+  });
+}
+function safeIntegrationError(error) {
+  return error instanceof Error ? error.message.slice(0, 200) : "Integration request failed.";
+}
+async function saveShowPricing(pricing) {
+  if (!officeSupabase) throw new Error("Server-side Supabase service role key is required.");
+  const row = {
+    show_name: pricing.show_name,
+    hotel_name: pricing.hotel_name,
+    con_rate: pricing.con_rate,
+    tbo_rate: pricing.tbo_rate,
+    exclusive_rate: pricing.exclusive_rate,
+    regular_rate: pricing.regular_rate,
+    hotel_options: pricing.hotel_options,
+    mailshake_copy: pricing.mailshake_copy,
+    pricing_status: "priced",
+    updated_at: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  for (const [field, value] of Object.entries({
+    venue: pricing.venue,
+    city: pricing.city,
+    start_date: pricing.start_date,
+    end_date: pricing.end_date,
+    nights: pricing.nights,
+    hotel_address: pricing.hotel_address,
+    hotel_rating: pricing.hotel_rating,
+    hotel_distance: pricing.hotel_distance
+  })) {
+    if (value !== "" && value !== null) row[field] = value;
+  }
+  const { data, error } = await officeSupabase.from("show_operations").upsert(row, { onConflict: "show_name" }).select("*").single();
+  if (error) {
+    console.error("[Show Operations] Pricing upsert failed:", error.message);
+    throw new Error("Unable to save the parsed pricing sheet.");
+  }
+  return data;
+}
+async function saveEmailShowUpdates(messages) {
+  if (!officeSupabase) throw new Error("Server-side Supabase service role key is required.");
+  let priced = 0;
+  let updated = 0;
+  let skipped = 0;
+  const { data: existingRows, error } = await officeSupabase.from("show_operations").select("id, show_name");
+  if (error) throw new Error("Unable to load shows for mailbox matching.");
+  const shows = existingRows || [];
+  for (const message of messages) {
+    let pricedMessage = false;
+    for (const attachment of message.attachments) {
+      let pricing;
+      try {
+        pricing = parseShowPricingXlsx(attachment.filename, attachment.base64);
+      } catch {
+        skipped += 1;
+        continue;
+      }
+      const saved = await saveShowPricing(pricing);
+      const existingIndex2 = shows.findIndex((show) => show.show_name === saved.show_name);
+      if (existingIndex2 >= 0) shows[existingIndex2] = { ...shows[existingIndex2], ...saved };
+      else shows.push(saved);
+      priced += 1;
+      pricedMessage = true;
+    }
+    const text = `${message.subject}
+${message.body}`;
+    const details = extractShowEmailDetails(text);
+    const matched = matchShowName(String(details.show_name || ""), shows) || shows.find((show) => {
+      const name = String(show.show_name || "").toLocaleLowerCase();
+      return name.length >= 5 && text.toLocaleLowerCase().includes(name);
+    });
+    const cancellation = extractCancellationDeadline(text);
+    if (!matched && !details.show_name) {
+      if (!pricedMessage) skipped += 1;
+      continue;
+    }
+    const showName = String(matched?.show_name || details.show_name || "").trim();
+    if (!showName) continue;
+    const update = {
+      show_name: showName,
+      updated_at: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    if (!matched) {
+      update.pricing_status = "pending_pricing";
+      update.mailshake_status = "not_started";
+    }
+    for (const field of ["venue", "city", "start_date", "end_date", "signnow_link"]) {
+      const value = details[field];
+      if (value) update[field] = value;
+    }
+    if (cancellation) {
+      update.cancellation_provider = cancellation.provider;
+      update.cancellation_deadline = cancellation.date;
+    }
+    const { data, error: upsertError } = await officeSupabase.from("show_operations").upsert(update, { onConflict: "show_name" }).select("*").single();
+    if (upsertError) throw new Error("Unable to save a show found in a mailbox.");
+    const existingIndex = shows.findIndex((show) => show.show_name === showName);
+    if (existingIndex >= 0) shows[existingIndex] = { ...shows[existingIndex], ...data };
+    else shows.push(data);
+    updated += 1;
+  }
+  return { messages: messages.length, priced, updated, skipped };
 }
 var BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
 var AGGREGATOR_DOMAINS = /* @__PURE__ */ new Set([
@@ -2433,6 +3203,7 @@ async function startServer() {
     res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     next();
   });
+  app.use("/api/office/shows/parse-xlsx", express.json({ limit: "15mb" }));
   app.use(express.json({ limit: "1mb" }));
   initDatabase();
   initSupabase();
@@ -2471,6 +3242,320 @@ async function startServer() {
   app.get("/api/office/me", (req, res) => {
     res.set("Cache-Control", "no-store");
     return res.json({ authenticated: isOfficeAuthConfigured() && hasValidOfficeSession(req.headers.cookie) });
+  });
+  const requireOfficeAccess = (req, res, next) => {
+    if (!hasOfficeAccess(req.headers.cookie, req.get("x-office-key"))) {
+      return res.status(401).json({ error: "Unauthorized." });
+    }
+    return next();
+  };
+  app.get("/api/office/integrations", requireOfficeAccess, (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    return res.json(getOfficeIntegrationFlags());
+  });
+  app.get("/api/office/shows", requireOfficeAccess, async (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!officeSupabase) {
+      return res.status(503).json({ error: "Server-side Supabase service role key is required." });
+    }
+    const { data, error } = await officeSupabase.from("show_operations").select("*").order("start_date", { ascending: true, nullsFirst: false });
+    if (error) {
+      console.error("[Show Operations] Fetch failed:", error.message);
+      return res.status(500).json({ error: "Unable to fetch show operations." });
+    }
+    return res.json({ shows: (data || []).map((row) => enrichShowRow(row)) });
+  });
+  app.post("/api/office/shows/parse-xlsx", requireOfficeAccess, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!officeSupabase) {
+      return res.status(503).json({ error: "Server-side Supabase service role key is required." });
+    }
+    const filename = typeof req.body?.filename === "string" ? req.body.filename.trim() : "";
+    const base64 = typeof req.body?.base64 === "string" ? req.body.base64 : "";
+    if (!/\.xlsx?$/i.test(filename) || !base64) {
+      return res.status(400).json({ error: "Provide a .xlsx pricing sheet and its base64 contents." });
+    }
+    let parsed;
+    try {
+      parsed = parseShowPricingXlsx(filename, base64);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unable to parse the pricing sheet.";
+      return res.status(400).json({ error: message });
+    }
+    try {
+      const row = await saveShowPricing(parsed);
+      return res.json({ show: enrichShowRow(row), pricing: parsed });
+    } catch (error) {
+      console.error("[Show Operations] Pricing save failed:", safeIntegrationError(error));
+      return res.status(500).json({ error: "Unable to save the parsed pricing sheet." });
+    }
+  });
+  app.post("/api/office/shows/sync", requireOfficeAccess, async (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!officeSupabase) {
+      return res.status(503).json({ error: "Server-side Supabase service role key is required." });
+    }
+    const flags = getOfficeIntegrationFlags();
+    const summary = {};
+    const syncMailbox = async (provider, configured, getMessages) => {
+      if (!configured) {
+        summary[provider] = { configured: false, skipped: true, messages: 0, priced: 0, updated: 0 };
+        return;
+      }
+      try {
+        const messages = await getMessages();
+        summary[provider] = { configured: true, ...await saveEmailShowUpdates(messages) };
+      } catch (error) {
+        summary[provider] = { configured: true, error: safeIntegrationError(error) };
+      }
+    };
+    await syncMailbox("gmail", flags.gmail, fetchGmailMessages);
+    await syncMailbox("outlook", flags.outlook, fetchOutlookMessages);
+    if (!flags.mailshake) {
+      summary.mailshake = { configured: false, skipped: true, campaigns: 0, matched: 0, replies: 0 };
+    } else {
+      try {
+        const campaignPayload = await fetchMailshake("campaigns/list", { perPage: "100" });
+        const replyPayload = await fetchMailshake("activity/replies", { perPage: "100" });
+        const campaigns = listFromPayload(campaignPayload, ["campaigns", "results", "items", "data"]);
+        const replies = listFromPayload(replyPayload, ["replies", "results", "items", "data"]);
+        const { data: showsData, error: showsError } = await officeSupabase.from("show_operations").select("id, show_name");
+        if (showsError) throw new Error("Unable to load shows for Mailshake matching.");
+        const shows = showsData || [];
+        let matchedCount = 0;
+        const errors = [];
+        for (const campaign of campaigns) {
+          const campaignName = mailshakeCampaignName(campaign);
+          const show = matchShowName(campaignName, shows);
+          const campaignId = mailshakeCampaignId(campaign);
+          if (!show || !campaignId) continue;
+          let stats = null;
+          try {
+            stats = await fetchMailshake("campaigns/stats", { campaignID: campaignId });
+          } catch (error) {
+            errors.push(safeIntegrationError(error));
+          }
+          const hasReply = replies.some((reply) => {
+            const replyCampaignId = String(reply.campaignID ?? reply.campaignId ?? "");
+            return replyCampaignId === campaignId || replyCampaignId === "" && normalizeShowName(JSON.stringify(reply)).includes(normalizeShowName(String(show.show_name || "")));
+          });
+          const paused = campaign.isPaused === true || campaign.paused === true;
+          const update = {
+            mailshake_campaign_id: campaignId,
+            mailshake_status: hasReply ? "replied" : paused ? "paused" : "active",
+            updated_at: (/* @__PURE__ */ new Date()).toISOString()
+          };
+          if (stats) update.mailshake_stats = stats;
+          const { error: updateError } = await officeSupabase.from("show_operations").update(update).eq("id", show.id);
+          if (updateError) {
+            errors.push("Unable to update a matching show campaign.");
+            continue;
+          }
+          matchedCount += 1;
+        }
+        summary.mailshake = {
+          configured: true,
+          campaigns: campaigns.length,
+          matched: matchedCount,
+          replies: replies.length,
+          ...errors.length ? { errors: [...new Set(errors)].slice(0, 5) } : {}
+        };
+      } catch (error) {
+        summary.mailshake = { configured: true, error: safeIntegrationError(error) };
+      }
+    }
+    if (!flags.signnow) {
+      summary.signnow = { configured: false, skipped: true, documents: 0, matched: 0 };
+    } else {
+      try {
+        const documents = await fetchSignNowDocuments();
+        const { data: showsData, error: showsError } = await officeSupabase.from("show_operations").select("id, show_name");
+        if (showsError) throw new Error("Unable to load shows for SignNow matching.");
+        const shows = showsData || [];
+        let matchedCount = 0;
+        for (const document of documents) {
+          const show = matchShowName(extractSignNowDocumentName(document), shows);
+          if (!show) continue;
+          const link = extractSignNowLink(document);
+          const status = extractSignNowStatus(document);
+          const update = {};
+          if (link) update.signnow_link = link;
+          if (status) update.signnow_status = status;
+          const documentId = extractSignNowDocumentId(document);
+          if (documentId) update.signnow_document_id = documentId;
+          if (!Object.keys(update).length) continue;
+          update.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+          const { error: updateError } = await officeSupabase.from("show_operations").update(update).eq("id", show.id);
+          if (updateError) throw new Error("Unable to update a matching SignNow document.");
+          matchedCount += 1;
+        }
+        summary.signnow = { configured: true, documents: documents.length, matched: matchedCount };
+      } catch (error) {
+        summary.signnow = { configured: true, error: safeIntegrationError(error) };
+      }
+    }
+    return res.json({ sources: summary, synced_at: (/* @__PURE__ */ new Date()).toISOString() });
+  });
+  app.post("/api/office/shows", requireOfficeAccess, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!officeSupabase) {
+      return res.status(503).json({ error: "Server-side Supabase service role key is required." });
+    }
+    const emailText = typeof req.body?.email_text === "string" ? req.body.email_text.slice(0, 3e4) : "";
+    const parsedEmail = emailText ? extractShowEmailDetails(emailText) : {};
+    const showName = stringValue(req.body?.show_name, 180) || String(parsedEmail.show_name || "").trim();
+    if (!showName || showName.length > 180) {
+      return res.status(400).json({ error: "A show name is required. Add a Show Name or Event line to pasted text." });
+    }
+    const input = req.body && typeof req.body === "object" ? req.body : {};
+    const row = {
+      show_name: showName
+    };
+    for (const field of ["venue", "city", "hotel_name", "hotel_address", "hotel_rating", "hotel_distance", "mailshake_copy"]) {
+      const supplied = stringValue(input[field], field === "mailshake_copy" ? 5e3 : 500);
+      const parsed = parsedEmail[field];
+      if (supplied !== null) row[field] = supplied;
+      else if (typeof parsed === "string" && parsed) row[field] = parsed;
+    }
+    for (const field of ["start_date", "end_date", "cancellation_deadline"]) {
+      const value = input[field] ?? parsedEmail[field];
+      if (value == null || value === "") continue;
+      if (!isValidShowDate(value)) return res.status(400).json({ error: `${field} must use YYYY-MM-DD format.` });
+      row[field] = value;
+    }
+    if (input.cancellation_provider || parsedEmail.cancellation_provider) {
+      const provider = String(input.cancellation_provider || parsedEmail.cancellation_provider);
+      if (!["TBO", "Travellanda"].includes(provider)) {
+        return res.status(400).json({ error: "cancellation_provider must be TBO or Travellanda." });
+      }
+      row.cancellation_provider = provider;
+    }
+    if (input.signnow_link || parsedEmail.signnow_link) {
+      const link = input.signnow_link ?? parsedEmail.signnow_link;
+      if (!isHttpUrl(link)) return res.status(400).json({ error: "signnow_link must be an HTTP or HTTPS URL." });
+      row.signnow_link = link;
+    }
+    if (input.pricing_status === "priced") row.pricing_status = "priced";
+    if (typeof input.mailshake_status === "string" && input.mailshake_status.length <= 80) row.mailshake_status = input.mailshake_status;
+    for (const field of ["exclusive_rate", "regular_rate", "con_rate", "tbo_rate"]) {
+      if (input[field] === void 0 || input[field] === null || input[field] === "") continue;
+      const value = moneyValue(input[field]);
+      if (value === null) return res.status(400).json({ error: `${field} must be a non-negative number.` });
+      row[field] = value;
+    }
+    if (input.nights !== void 0 && input.nights !== null && input.nights !== "") {
+      const nights = Number(input.nights);
+      if (!Number.isInteger(nights) || nights < 1 || nights > 60) {
+        return res.status(400).json({ error: "nights must be an integer from 1 to 60." });
+      }
+      row.nights = nights;
+    }
+    const { data: existing, error: existingError } = await officeSupabase.from("show_operations").select("id").eq("show_name", showName).maybeSingle();
+    if (existingError) return res.status(500).json({ error: "Unable to check for an existing show." });
+    if (!existing) {
+      row.pricing_status = input.pricing_status === "priced" ? "priced" : "pending_pricing";
+      row.mailshake_status = typeof input.mailshake_status === "string" && input.mailshake_status.length <= 80 ? input.mailshake_status : "not_started";
+    } else {
+      if (input.pricing_status === "priced") row.pricing_status = "priced";
+      if (typeof input.mailshake_status === "string" && input.mailshake_status.length <= 80) {
+        row.mailshake_status = input.mailshake_status;
+      }
+    }
+    if (existing) row.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+    const saved = existing ? await officeSupabase.from("show_operations").update(row).eq("id", existing.id).select("*").single() : await officeSupabase.from("show_operations").insert(row).select("*").single();
+    const { data, error } = saved;
+    if (error) {
+      console.error("[Show Operations] Manual create failed:", error.message);
+      return res.status(500).json({ error: "Unable to save the show." });
+    }
+    return res.status(201).json({ show: enrichShowRow(data) });
+  });
+  app.patch("/api/office/shows/:id", requireOfficeAccess, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!officeSupabase) {
+      return res.status(503).json({ error: "Server-side Supabase service role key is required." });
+    }
+    const input = req.body && typeof req.body === "object" ? req.body : {};
+    const patch = {};
+    const textFields = ["show_name", "venue", "city", "hotel_name", "hotel_address", "hotel_rating", "hotel_distance", "mailshake_campaign_id", "mailshake_copy"];
+    for (const field of textFields) {
+      if (input[field] === void 0) continue;
+      const value = stringValue(input[field], field === "mailshake_copy" ? 5e3 : field === "show_name" ? 180 : 500);
+      if (value === null || field === "show_name" && !value) {
+        return res.status(400).json({ error: `${field} has an invalid value.` });
+      }
+      patch[field] = value;
+    }
+    for (const field of ["start_date", "end_date", "cancellation_deadline"]) {
+      if (input[field] === void 0) continue;
+      if (input[field] !== null && !isValidShowDate(input[field])) {
+        return res.status(400).json({ error: `${field} must use YYYY-MM-DD format or be null.` });
+      }
+      patch[field] = input[field];
+    }
+    if (input.cancellation_provider !== void 0) {
+      if (input.cancellation_provider !== null && !["TBO", "Travellanda"].includes(String(input.cancellation_provider))) {
+        return res.status(400).json({ error: "cancellation_provider must be TBO, Travellanda, or null." });
+      }
+      patch.cancellation_provider = input.cancellation_provider;
+    }
+    if (input.signnow_link !== void 0) {
+      if (input.signnow_link !== null && !isHttpUrl(input.signnow_link)) {
+        return res.status(400).json({ error: "signnow_link must be an HTTP or HTTPS URL or null." });
+      }
+      patch.signnow_link = input.signnow_link;
+    }
+    if (input.pricing_status !== void 0) {
+      if (!["pending_pricing", "priced"].includes(String(input.pricing_status))) {
+        return res.status(400).json({ error: "pricing_status must be pending_pricing or priced." });
+      }
+      patch.pricing_status = input.pricing_status;
+    }
+    if (input.mailshake_status !== void 0) {
+      if (typeof input.mailshake_status !== "string" || input.mailshake_status.length > 80) {
+        return res.status(400).json({ error: "mailshake_status must be a short text value." });
+      }
+      patch.mailshake_status = input.mailshake_status;
+    }
+    for (const field of ["exclusive_rate", "regular_rate", "con_rate", "tbo_rate"]) {
+      if (input[field] === void 0) continue;
+      const value = moneyValue(input[field]);
+      if (input[field] !== null && value === null) return res.status(400).json({ error: `${field} must be a non-negative number or null.` });
+      patch[field] = value;
+    }
+    if (input.nights !== void 0) {
+      const nights = input.nights === null ? null : Number(input.nights);
+      if (nights !== null && (!Number.isInteger(nights) || nights < 1 || nights > 60)) {
+        return res.status(400).json({ error: "nights must be an integer from 1 to 60 or null." });
+      }
+      patch.nights = nights;
+    }
+    if (Object.keys(patch).length === 0) return res.status(400).json({ error: "Provide at least one supported field to update." });
+    const id = typeof req.params.id === "string" ? req.params.id : "";
+    if (!id || id.length > 100) return res.status(400).json({ error: "Invalid show id." });
+    patch.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+    const { data, error } = await officeSupabase.from("show_operations").update(patch).eq("id", id).select("*").maybeSingle();
+    if (error) {
+      console.error("[Show Operations] Update failed:", error.message);
+      return res.status(500).json({ error: "Unable to update the show." });
+    }
+    if (!data) return res.status(404).json({ error: "Show not found." });
+    return res.json({ show: enrichShowRow(data) });
+  });
+  app.delete("/api/office/shows/:id", requireOfficeAccess, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!officeSupabase) {
+      return res.status(503).json({ error: "Server-side Supabase service role key is required." });
+    }
+    const id = typeof req.params.id === "string" ? req.params.id : "";
+    if (!id || id.length > 100) return res.status(400).json({ error: "Invalid show id." });
+    const { data, error } = await officeSupabase.from("show_operations").delete().eq("id", id).select("id").maybeSingle();
+    if (error) {
+      console.error("[Show Operations] Delete failed:", error.message);
+      return res.status(500).json({ error: "Unable to delete the show." });
+    }
+    if (!data) return res.status(404).json({ error: "Show not found." });
+    return res.status(204).end();
   });
   app.get("/api/agent-status", async (_req, res) => {
     res.set("Cache-Control", "no-store");

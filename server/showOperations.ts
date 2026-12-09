@@ -1,0 +1,234 @@
+import * as XLSX from 'xlsx';
+
+export interface HotelOption {
+  hotel_name: string;
+  hotel_address: string;
+  rating: string;
+  distance: string;
+  con_rate: number | null;
+  tbo_rate: number | null;
+  exclusive_rate: number | null;
+  regular_rate: number | null;
+  nights: number | null;
+}
+
+export interface ParsedShowPricing {
+  show_name: string;
+  venue: string;
+  city: string;
+  start_date: string | null;
+  end_date: string | null;
+  nights: number | null;
+  hotel_name: string;
+  hotel_address: string;
+  hotel_rating: string;
+  hotel_distance: string;
+  con_rate: number | null;
+  tbo_rate: number | null;
+  exclusive_rate: number | null;
+  regular_rate: number | null;
+  hotel_options: HotelOption[];
+  mailshake_copy: string;
+}
+
+function cellText(value: unknown): string {
+  return value == null ? '' : String(value).trim();
+}
+
+function normalized(value: unknown): string {
+  return cellText(value).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function parseMoney(value: unknown): number | null {
+  const raw = cellText(value);
+  if (!raw || /^(?:-|n\/?a|none)$/i.test(raw)) return null;
+  const amount = Number(raw.replace(/[,$\s]/g, ''));
+  return Number.isFinite(amount) && amount >= 0 ? amount : null;
+}
+
+function parseDate(value: string, defaultYear?: number): string | null {
+  const text = value.trim().replace(/[–—]/g, '-');
+  if (!text) return null;
+
+  const iso = text.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
+  if (iso) {
+    const year = Number(iso[1]);
+    const month = Number(iso[2]);
+    const day = Number(iso[3]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+      ? date.toISOString().slice(0, 10)
+      : null;
+  }
+
+  const numeric = text.match(/\b(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})\b/);
+  if (numeric) {
+    const year = Number(numeric[3].length === 2 ? `20${numeric[3]}` : numeric[3]);
+    const month = Number(numeric[1]);
+    const day = Number(numeric[2]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+      ? date.toISOString().slice(0, 10)
+      : null;
+  }
+
+  const monthDate = text.match(/\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})(?:,?\s+(20\d{2}))?/i);
+  if (!monthDate) return null;
+  const parsed = new Date(`${monthDate[1]} ${monthDate[2]}, ${monthDate[3] || defaultYear || new Date().getUTCFullYear()} UTC`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
+}
+
+export function parseDateRange(text: string): { start: string | null; end: string | null } {
+  const value = text.replace(/[–—]/g, '-');
+  const numericRange = value.match(/\b(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\s*(?:to|-)\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\b/i);
+  if (numericRange) {
+    return { start: parseDate(numericRange[1]), end: parseDate(numericRange[2]) };
+  }
+  const monthRange = value.match(/\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})\s*(?:to|-)\s*(?:(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s*)?(\d{1,2})(?:,?\s*(20\d{2}))?/i);
+  if (monthRange) {
+    const year = Number(monthRange[5] || new Date().getUTCFullYear());
+    const start = parseDate(`${monthRange[1]} ${monthRange[2]}, ${year}`);
+    const end = parseDate(`${monthRange[3] || monthRange[1]} ${monthRange[4]}, ${year}`);
+    return { start, end };
+  }
+  const single = parseDate(value);
+  return { start: single, end: null };
+}
+
+function matchLabel(text: string, labels: string[]): string {
+  const escaped = labels.map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const match = text.match(new RegExp(`(?:${escaped})\\s*[:\\-]\\s*([^\\r\\n|]+)`, 'i'));
+  return match?.[1]?.trim() || '';
+}
+
+export function parseShowPricingXlsx(filename: string, base64: string): ParsedShowPricing {
+  const encoded = base64.replace(/^data:.*?;base64,/i, '').replace(/\s/g, '');
+  if (!encoded || encoded.length > 14_000_000 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
+    throw new Error('Provide a valid .xlsx file with a maximum size of 10 MB.');
+  }
+  const buffer = Buffer.from(encoded, 'base64');
+  if (buffer.length === 0 || buffer.length > 10 * 1024 * 1024) {
+    throw new Error('Provide a valid .xlsx file with a maximum size of 10 MB.');
+  }
+
+  const workbook = XLSX.read(buffer, { type: 'buffer', cellDates: true });
+  let grid: unknown[][] = [];
+  let headerIndex = -1;
+  let headerColumns: Record<string, number> = {};
+
+  for (const sheetName of workbook.SheetNames) {
+    const sheet = workbook.Sheets[sheetName];
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: false, defval: '' });
+    const candidateIndex = rows.findIndex((row) => {
+      const labels = row.map(normalized);
+      return labels.some((label) => label === 'hotel' || label === 'hotel name') &&
+        labels.some((label) => label === 'con' || label.includes('con rate')) &&
+        labels.some((label) => label === 'tbo' || label.includes('tbo rate'));
+    });
+    if (candidateIndex >= 0) {
+      grid = rows;
+      headerIndex = candidateIndex;
+      headerColumns = {};
+      rows[candidateIndex].forEach((value, index) => {
+        const label = normalized(value);
+        if (label === 'hotel' || label === 'hotel name') headerColumns.hotel = index;
+        if (label === 'address' || label === 'hotel address') headerColumns.address = index;
+        if (label === 'rating' || label === 'stars') headerColumns.rating = index;
+        if (label === 'distance' || label.includes('distance')) headerColumns.distance = index;
+        if (label === 'con' || label.includes('con rate')) headerColumns.con = index;
+        if (label === 'tbo' || label.includes('tbo rate')) headerColumns.tbo = index;
+        if (label === 'nights' || label.includes('night')) headerColumns.nights = index;
+      });
+      break;
+    }
+  }
+
+  if (headerIndex < 0) {
+    throw new Error('No hotel pricing table with Hotel, Con, and TBO columns was found.');
+  }
+
+  const hotels: HotelOption[] = [];
+  const footerRows: string[] = [];
+  for (const row of grid.slice(headerIndex + 1)) {
+    const line = row.map(cellText).filter(Boolean).join(' | ');
+    if (!line) continue;
+    const hotelName = cellText(row[headerColumns.hotel]);
+    const conRate = parseMoney(row[headerColumns.con]);
+    const tboRate = parseMoney(row[headerColumns.tbo]);
+    if (hotelName && (conRate !== null || tboRate !== null)) {
+      hotels.push({
+        hotel_name: hotelName,
+        hotel_address: cellText(row[headerColumns.address]),
+        rating: cellText(row[headerColumns.rating]),
+        distance: cellText(row[headerColumns.distance]),
+        con_rate: conRate,
+        tbo_rate: tboRate,
+        exclusive_rate: conRate === null ? tboRate : tboRate === null ? conRate : Math.min(conRate, tboRate),
+        regular_rate: conRate === null ? tboRate : tboRate === null ? conRate : Math.max(conRate, tboRate),
+        nights: Number.isFinite(Number(row[headerColumns.nights])) && Number(row[headerColumns.nights]) > 0
+          ? Number(row[headerColumns.nights])
+          : null,
+      });
+    } else {
+      footerRows.push(line);
+    }
+  }
+
+  if (!hotels.length) throw new Error('The pricing table did not contain any hotel rates.');
+
+  const footer = footerRows.join('\n');
+  const showName = matchLabel(footer, ['Show Name', 'Trade Show', 'Event']) ||
+    footerRows.find((line) => !/^(?:venue|city|show dates|priced from|nights?)\s*[:\-]/i.test(line))?.split('|')[0]?.trim() ||
+    filename.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+  const venue = matchLabel(footer, ['Venue', 'Convention Center', 'Location']);
+  const city = matchLabel(footer, ['City']);
+  const labeledDates = matchLabel(footer, ['Show Dates', 'Dates']);
+  const pricedFrom = matchLabel(footer, ['Priced from']);
+  const dateRange = parseDateRange(labeledDates || pricedFrom || footer);
+  const nightsMatch = footer.match(/\b(\d+)\s*nights?\b/i);
+  const nights = nightsMatch ? Number(nightsMatch[1]) : hotels.find((hotel) => hotel.nights)?.nights ?? null;
+
+  const preferredHotel = hotels
+    .filter((hotel) => hotel.exclusive_rate !== null)
+    .sort((left, right) => (left.exclusive_rate ?? Number.MAX_SAFE_INTEGER) - (right.exclusive_rate ?? Number.MAX_SAFE_INTEGER))[0] || hotels[0];
+  const money = (amount: number | null) => amount === null ? '—' : `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
+  const mailshakeCopy = preferredHotel.exclusive_rate === null || preferredHotel.regular_rate === null
+    ? 'CLICK HERE TO SECURE YOUR ROOM'
+    : `Exclusive Rate: ${money(preferredHotel.exclusive_rate)} per night (Regular Rate: ${money(preferredHotel.regular_rate)})\nCLICK HERE TO SECURE YOUR ROOM`;
+
+  return {
+    show_name: showName,
+    venue,
+    city,
+    start_date: dateRange.start,
+    end_date: dateRange.end,
+    nights,
+    hotel_name: preferredHotel.hotel_name,
+    hotel_address: preferredHotel.hotel_address,
+    hotel_rating: preferredHotel.rating,
+    hotel_distance: preferredHotel.distance,
+    con_rate: preferredHotel.con_rate,
+    tbo_rate: preferredHotel.tbo_rate,
+    exclusive_rate: preferredHotel.exclusive_rate,
+    regular_rate: preferredHotel.regular_rate,
+    hotel_options: hotels,
+    mailshake_copy: mailshakeCopy,
+  };
+}
+
+export function extractCancellationDeadline(text: string): { provider: string; date: string } | null {
+  const lines = text.split(/\r?\n/);
+  const cancellationIndex = lines.findIndex((line) =>
+    /\b(TBO|Travellanda)\b/i.test(line) &&
+    /(?:free\s*cancell?ation|cancell?ation|cancel\s*by|deadline)/i.test(line));
+  if (cancellationIndex < 0) return null;
+  const cancellationText = `${lines[cancellationIndex]} ${lines[cancellationIndex + 1] || ''}`;
+  const providerMatch = cancellationText.match(/\b(TBO|Travellanda)\b/i);
+  if (!providerMatch) return null;
+  const date = parseDateRange(cancellationText).start;
+  return date ? { provider: providerMatch[1].toLowerCase() === 'tbo' ? 'TBO' : 'Travellanda', date } : null;
+}
+
+export function inferShowName(text: string): string {
+  return matchLabel(text, ['Show Name', 'Trade Show', 'Exhibition', 'Event']);
+}

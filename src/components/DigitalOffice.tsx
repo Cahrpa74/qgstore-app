@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
-import { Activity, Check, Coffee, Copy, LockKeyhole, LogOut, Monitor, Radio, RefreshCw, RotateCcw, Send, Sofa, Sprout, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react';
+import type { ChangeEvent, FormEvent } from 'react';
+import { Activity, AlertTriangle, CalendarDays, Check, Coffee, Copy, FileUp, Link, LockKeyhole, LogOut, MapPin, Monitor, Plus, Radio, RefreshCw, RotateCcw, Send, Sofa, Sprout, Trash2, Volume2, VolumeX, Wifi, WifiOff, X } from 'lucide-react';
 import './DigitalOffice.css';
 
 type AgentName =
@@ -28,6 +28,45 @@ interface ActivityItem {
   timestamp: string;
   kind: 'order' | 'status';
 }
+
+interface OfficeShow {
+  id: string;
+  show_name: string;
+  venue: string | null;
+  city: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  cancellation_deadline: string | null;
+  cancellation_provider: 'TBO' | 'Travellanda' | null;
+  hotel_name: string | null;
+  hotel_address: string | null;
+  hotel_rating: string | null;
+  hotel_distance: string | null;
+  con_rate: number | null;
+  tbo_rate: number | null;
+  exclusive_rate: number | null;
+  regular_rate: number | null;
+  nights: number | null;
+  pricing_status: string;
+  mailshake_status: string;
+  mailshake_campaign_id: string | null;
+  mailshake_copy: string | null;
+  signnow_link: string | null;
+  signnow_status: string | null;
+  days_until_show: number | null;
+  days_until_cancellation: number | null;
+  urgency: 'critical' | 'warning' | 'normal';
+  is_unworked: boolean;
+}
+
+interface OfficeIntegrationFlags {
+  gmail: boolean;
+  outlook: boolean;
+  mailshake: boolean;
+  signnow: boolean;
+}
+
+type ShowFilter = 'all' | 'unworked' | 'alarm' | 'cancellation' | 'mailshake';
 
 const SCENE_WIDTH = 1600;
 const SCENE_HEIGHT = 560;
@@ -482,6 +521,20 @@ export default function DigitalOffice() {
   const [resetViewToken, setResetViewToken] = useState(0);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [commandNotice, setCommandNotice] = useState('');
+  const [officeShows, setOfficeShows] = useState<OfficeShow[]>([]);
+  const [integrations, setIntegrations] = useState<OfficeIntegrationFlags | null>(null);
+  const [showFilter, setShowFilter] = useState<ShowFilter>('all');
+  const [showLoading, setShowLoading] = useState(false);
+  const [showSyncing, setShowSyncing] = useState(false);
+  const [showNotice, setShowNotice] = useState('');
+  const [showError, setShowError] = useState('');
+  const [quickShowName, setQuickShowName] = useState('');
+  const [quickShowVenue, setQuickShowVenue] = useState('');
+  const [quickShowCity, setQuickShowCity] = useState('');
+  const [quickShowDate, setQuickShowDate] = useState('');
+  const [pastedEmail, setPastedEmail] = useState('');
+  const [showSaving, setShowSaving] = useState(false);
+  const [showUpdatingId, setShowUpdatingId] = useState('');
 
   useEffect(() => {
     agentRef.current = agents;
@@ -588,6 +641,43 @@ export default function DigitalOffice() {
       setSyncMessage(message);
     }
   }, [expireOfficeSession, recordActivity]);
+
+  const refreshOfficeShows = useCallback(async () => {
+    setShowLoading(true);
+    setShowError('');
+    try {
+      const [showsResponse, integrationsResponse] = await Promise.all([
+        fetch('/api/office/shows', { cache: 'no-store', credentials: 'same-origin' }),
+        fetch('/api/office/integrations', { cache: 'no-store', credentials: 'same-origin' }),
+      ]);
+      if (showsResponse.status === 401 || integrationsResponse.status === 401) {
+        expireOfficeSession('Your office session has expired. Please sign in again.');
+        return false;
+      }
+      const [showsPayload, integrationsPayload] = await Promise.all([
+        showsResponse.json().catch(() => ({})),
+        integrationsResponse.json().catch(() => ({})),
+      ]);
+      if (!showsResponse.ok) throw new Error(showsPayload.error || `Show request failed (${showsResponse.status})`);
+      if (!integrationsResponse.ok) {
+        throw new Error(integrationsPayload.error || `Integration request failed (${integrationsResponse.status})`);
+      }
+      setOfficeShows(Array.isArray(showsPayload.shows) ? showsPayload.shows : []);
+      setIntegrations(integrationsPayload as OfficeIntegrationFlags);
+      return true;
+    } catch (error) {
+      setShowError(error instanceof Error ? error.message : 'Unable to load show operations.');
+      return false;
+    } finally {
+      setShowLoading(false);
+    }
+  }, [expireOfficeSession]);
+
+  useEffect(() => {
+    if (!authChecked || !isAuthenticated) return undefined;
+    void refreshOfficeShows();
+    return undefined;
+  }, [authChecked, isAuthenticated, refreshOfficeShows]);
 
   useEffect(() => {
     if (!authChecked || !isAuthenticated) return undefined;
@@ -855,6 +945,194 @@ export default function DigitalOffice() {
     setCameraPreset(preset);
     setResetViewToken((token) => token + 1);
   };
+
+  const handleShowSync = async () => {
+    setShowSyncing(true);
+    setShowNotice('');
+    setShowError('');
+    try {
+      const response = await fetch('/api/office/shows/sync', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        expireOfficeSession('Your office session has expired. Please sign in again.');
+        return;
+      }
+      if (!response.ok) throw new Error(payload.error || `Sync failed (${response.status})`);
+      const sources = Object.values(payload.sources || {}) as Array<Record<string, unknown>>;
+      const updated = sources.reduce((total, source) => total + Number(source.updated || source.matched || 0), 0);
+      const errors = sources.filter((source) => source.error || (Array.isArray(source.errors) && source.errors.length));
+      const refreshed = await refreshOfficeShows();
+      if (refreshed) {
+        setShowNotice(`Source sync finished · ${updated} show updates${errors.length ? ` · ${errors.length} source warning${errors.length === 1 ? '' : 's'}` : ''}.`);
+      }
+    } catch (error) {
+      setShowError(error instanceof Error ? error.message : 'Unable to sync show sources.');
+    } finally {
+      setShowSyncing(false);
+    }
+  };
+
+  const handleQuickShowSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setShowSaving(true);
+    setShowError('');
+    setShowNotice('');
+    try {
+      const response = await fetch('/api/office/shows', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        body: JSON.stringify({
+          show_name: quickShowName,
+          venue: quickShowVenue,
+          city: quickShowCity,
+          start_date: quickShowDate || undefined,
+          email_text: pastedEmail,
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        expireOfficeSession('Your office session has expired. Please sign in again.');
+        return;
+      }
+      if (!response.ok) throw new Error(payload.error || `Unable to save show (${response.status})`);
+      setQuickShowName('');
+      setQuickShowVenue('');
+      setQuickShowCity('');
+      setQuickShowDate('');
+      setPastedEmail('');
+      setShowNotice(`Added ${payload.show.show_name} to the radar.`);
+      await refreshOfficeShows();
+    } catch (error) {
+      setShowError(error instanceof Error ? error.message : 'Unable to add this show.');
+    } finally {
+      setShowSaving(false);
+    }
+  };
+
+  const handlePricingUpload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    if (!/\.xlsx?$/i.test(file.name) || file.size > 10 * 1024 * 1024) {
+      setShowError('Choose an .xlsx pricing sheet up to 10 MB.');
+      return;
+    }
+    setShowSaving(true);
+    setShowError('');
+    setShowNotice('');
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = '';
+      for (let index = 0; index < bytes.length; index += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+      }
+      const response = await fetch('/api/office/shows/parse-xlsx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        body: JSON.stringify({ filename: file.name, base64: btoa(binary) }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        expireOfficeSession('Your office session has expired. Please sign in again.');
+        return;
+      }
+      if (!response.ok) throw new Error(payload.error || `Pricing upload failed (${response.status})`);
+      setShowNotice(`Pricing parsed for ${payload.show.show_name}.`);
+      await refreshOfficeShows();
+    } catch (error) {
+      setShowError(error instanceof Error ? error.message : 'Unable to parse the pricing sheet.');
+    } finally {
+      setShowSaving(false);
+    }
+  };
+
+  const updateShow = async (id: string, update: Partial<OfficeShow>) => {
+    setShowUpdatingId(id);
+    setShowError('');
+    try {
+      const response = await fetch(`/api/office/shows/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        body: JSON.stringify(update),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        expireOfficeSession('Your office session has expired. Please sign in again.');
+        return;
+      }
+      if (!response.ok) throw new Error(payload.error || `Show update failed (${response.status})`);
+      setOfficeShows((current) => current.map((show) => show.id === id ? payload.show as OfficeShow : show));
+      setShowNotice(`${payload.show.show_name} updated.`);
+    } catch (error) {
+      setShowError(error instanceof Error ? error.message : 'Unable to update this show.');
+    } finally {
+      setShowUpdatingId('');
+    }
+  };
+
+  const removeShow = async (show: OfficeShow) => {
+    if (!window.confirm(`Remove ${show.show_name} from the operations radar?`)) return;
+    setShowError('');
+    try {
+      const response = await fetch(`/api/office/shows/${encodeURIComponent(show.id)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        expireOfficeSession('Your office session has expired. Please sign in again.');
+        return;
+      }
+      if (!response.ok) throw new Error(payload.error || `Show delete failed (${response.status})`);
+      setOfficeShows((current) => current.filter((row) => row.id !== show.id));
+      setShowNotice(`${show.show_name} removed.`);
+    } catch (error) {
+      setShowError(error instanceof Error ? error.message : 'Unable to remove this show.');
+    }
+  };
+
+  const copyShowOutreach = async (show: OfficeShow) => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable in this browser.');
+      await navigator.clipboard.writeText(show.mailshake_copy || '');
+      setShowNotice(`Mailshake copy ready for ${show.show_name}.`);
+      setShowError('');
+    } catch (error) {
+      setShowError(error instanceof Error ? error.message : 'Unable to copy the Mailshake text.');
+    }
+  };
+
+  const visibleShows = officeShows.filter((show) => {
+    if (showFilter === 'unworked') return show.is_unworked;
+    if (showFilter === 'alarm') return show.days_until_show !== null && show.days_until_show < 30;
+    if (showFilter === 'cancellation') return Boolean(show.cancellation_deadline);
+    if (showFilter === 'mailshake') return show.pricing_status === 'priced' && show.mailshake_status === 'not_started';
+    return true;
+  });
+  const showFilterOptions: Array<{ value: ShowFilter; label: string; count: number }> = [
+    { value: 'all', label: 'All Shows', count: officeShows.length },
+    { value: 'unworked', label: 'Unworked', count: officeShows.filter((show) => show.is_unworked).length },
+    { value: 'alarm', label: '< 30 Days Alarm', count: officeShows.filter((show) => show.days_until_show !== null && show.days_until_show < 30).length },
+    { value: 'cancellation', label: 'Cancellation Deadlines', count: officeShows.filter((show) => Boolean(show.cancellation_deadline)).length },
+    { value: 'mailshake', label: 'Ready for Mailshake', count: officeShows.filter((show) => show.pricing_status === 'priced' && show.mailshake_status === 'not_started').length },
+  ];
+  const formatMoney = (value: number | null) => value === null
+    ? '—'
+    : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value);
+  const formatShowDate = (value: string | null) => value
+    ? new Date(`${value}T00:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
+    : 'Date pending';
 
   const activeCount = agents.filter((agent) => agent.status === 'working').length;
   const idleCount = agents.filter((agent) => agent.status === 'idle').length;
@@ -1211,6 +1489,166 @@ export default function DigitalOffice() {
           </div>
         </aside>
       </div>
+
+      <section className="office-show-radar office-glass-panel" aria-label="Show operations and booking radar">
+        <header className="office-radar-heading">
+          <div>
+            <span className="office-analytics-eyebrow">BOOKING &amp; OPS AGENT</span>
+            <h3>Show operations <em>radar</em></h3>
+            <p>Unworked shows, hotel pricing, cancellation windows, and outreach readiness.</p>
+          </div>
+          <button type="button" className="office-sync-sources" onClick={() => void handleShowSync()} disabled={showSyncing || showLoading}>
+            <RefreshCw size={13} className={showSyncing ? 'office-spin' : ''} />
+            {showSyncing ? 'SYNCING SOURCES…' : 'SYNC ALL SOURCES'}
+          </button>
+        </header>
+
+        <div className="office-integration-strip" aria-label="Connector status">
+          {([
+            ['gmail', 'Gmail'],
+            ['outlook', 'Outlook Pricing'],
+            ['mailshake', 'Mailshake'],
+            ['signnow', 'SignNow'],
+          ] as Array<[keyof OfficeIntegrationFlags, string]>).map(([key, label]) => (
+            <div className={`office-connector-pill${integrations?.[key] ? ' is-connected' : ''}`} key={key}>
+              <i />
+              <span>{label}</span>
+              <strong>{integrations?.[key] ? 'CONNECTED' : 'AWAITING KEY'}</strong>
+            </div>
+          ))}
+          <span className="office-source-note">Connector credentials remain server-side.</span>
+        </div>
+
+        <div className="office-radar-toolbar">
+          <div className="office-show-filters" role="group" aria-label="Filter shows">
+            {showFilterOptions.map((filter) => (
+              <button
+                type="button"
+                key={filter.value}
+                className={showFilter === filter.value ? 'is-selected' : ''}
+                aria-pressed={showFilter === filter.value}
+                onClick={() => setShowFilter(filter.value)}
+              >
+                {filter.label}<span>{filter.count}</span>
+              </button>
+            ))}
+          </div>
+          <label className="office-pricing-upload">
+            <input
+              type="file"
+              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              onChange={(event) => void handlePricingUpload(event)}
+              disabled={showSaving}
+            />
+            <FileUp size={14} /> {showSaving ? 'PROCESSING…' : 'UPLOAD .XLSX PRICING'}
+          </label>
+        </div>
+
+        <form className="office-quick-show-form" onSubmit={(event) => void handleQuickShowSubmit(event)}>
+          <div className="office-quick-form-heading">
+            <span className="office-control-icon"><Plus size={16} /></span>
+            <div><strong>Quick add / paste email</strong><small>Enter a show or paste its announcement to extract details.</small></div>
+          </div>
+          <div className="office-quick-show-fields">
+            <label><span>SHOW NAME</span><input required maxLength={180} value={quickShowName} onChange={(event) => setQuickShowName(event.target.value)} placeholder="e.g. Global Pet Expo" /></label>
+            <label><span>VENUE</span><input maxLength={500} value={quickShowVenue} onChange={(event) => setQuickShowVenue(event.target.value)} placeholder="Convention center" /></label>
+            <label><span>CITY</span><input maxLength={500} value={quickShowCity} onChange={(event) => setQuickShowCity(event.target.value)} placeholder="City, state" /></label>
+            <label><span>START DATE</span><input type="date" value={quickShowDate} onChange={(event) => setQuickShowDate(event.target.value)} /></label>
+          </div>
+          <div className="office-quick-show-submit">
+            <textarea value={pastedEmail} onChange={(event) => setPastedEmail(event.target.value.slice(0, 30000))} placeholder="Paste show announcement or supplier email (Show Name, Venue, City, dates, TBO / Travellanda cancellation deadline)…" />
+            <button type="submit" className="office-send-order" disabled={showSaving || !quickShowName.trim()}>
+              <Plus size={13} /> {showSaving ? 'SAVING…' : 'ADD TO RADAR'}
+            </button>
+          </div>
+        </form>
+
+        {(showNotice || showError) && (
+          <div className={`office-radar-notice${showError ? ' is-error' : ''}`} role={showError ? 'alert' : 'status'}>
+            {showError ? <AlertTriangle size={13} /> : <Check size={13} />}
+            <span>{showError || showNotice}</span>
+            <button type="button" aria-label="Dismiss message" onClick={() => { setShowError(''); setShowNotice(''); }}><X size={13} /></button>
+          </div>
+        )}
+
+        <div className="office-show-list-header">
+          <div><strong>Tracked shows</strong><span>{visibleShows.length} / {officeShows.length}</span></div>
+          {showLoading && <span className="office-show-loading"><RefreshCw size={12} className="office-spin" /> REFRESHING</span>}
+        </div>
+        {visibleShows.length ? (
+          <div className="office-show-grid">
+            {visibleShows.map((show) => (
+              <article className={`office-show-card office-show-card--${show.urgency}`} key={show.id}>
+                <header className="office-show-card-heading">
+                  <div className="office-show-title">
+                    <span className={`office-urgency-badge is-${show.urgency}`}>
+                      {show.urgency === 'critical' ? <AlertTriangle size={11} /> : <CalendarDays size={11} />}
+                      {show.days_until_show === null ? 'DATE PENDING' : show.days_until_show < 0 ? `${Math.abs(show.days_until_show)} DAYS PAST` : `${show.days_until_show} DAYS LEFT`}
+                    </span>
+                    <h4>{show.show_name}</h4>
+                    <p><MapPin size={12} /> {[show.venue, show.city].filter(Boolean).join(' · ') || 'Venue / city not set'}</p>
+                  </div>
+                  <button type="button" className="office-show-delete" aria-label={`Remove ${show.show_name}`} title="Remove show" onClick={() => void removeShow(show)}>
+                    <Trash2 size={13} />
+                  </button>
+                </header>
+
+                <div className="office-show-facts">
+                  <span><CalendarDays size={12} /> {formatShowDate(show.start_date)}{show.end_date ? ` — ${formatShowDate(show.end_date)}` : ''}</span>
+                  {show.cancellation_deadline ? (
+                    <span className="office-cancellation-badge">
+                      <AlertTriangle size={11} /> {show.cancellation_provider || 'CANCEL'} · {show.days_until_cancellation === null ? formatShowDate(show.cancellation_deadline) : show.days_until_cancellation < 0 ? `${Math.abs(show.days_until_cancellation)}d overdue` : `${show.days_until_cancellation}d left`}
+                    </span>
+                  ) : <span className="office-no-deadline">No cancellation deadline</span>}
+                </div>
+
+                <div className="office-hotel-comparison">
+                  <div className="office-hotel-heading">
+                    <div><strong>{show.hotel_name || 'Hotel pricing pending'}</strong><small>{[show.hotel_rating, show.hotel_distance, show.nights ? `${show.nights} nights` : ''].filter(Boolean).join(' · ') || 'Upload a pricing sheet to compare rates'}</small></div>
+                    {show.hotel_name && <span className="office-hotel-tag">HOTEL</span>}
+                  </div>
+                  <div className="office-rate-pair">
+                    <div><span>CON</span><strong>{formatMoney(show.con_rate)}</strong></div>
+                    <div><span>TBO</span><strong>{formatMoney(show.tbo_rate)}</strong></div>
+                    <div className="is-exclusive"><span>EXCLUSIVE</span><strong>{formatMoney(show.exclusive_rate)}</strong></div>
+                  </div>
+                </div>
+
+                <div className="office-show-controls">
+                  <label><span>PRICING</span><select value={show.pricing_status} disabled={showUpdatingId === show.id} onChange={(event) => void updateShow(show.id, { pricing_status: event.target.value })}>
+                    <option value="pending_pricing">Pending pricing</option><option value="priced">Priced</option>
+                  </select></label>
+                  <label><span>MAILSHAKE</span><select value={show.mailshake_status} disabled={showUpdatingId === show.id} onChange={(event) => void updateShow(show.id, { mailshake_status: event.target.value })}>
+                    <option value="not_started">Not started</option><option value="draft">Draft</option><option value="active">Active</option><option value="paused">Paused</option><option value="replied">Replied</option><option value="complete">Complete</option>
+                  </select></label>
+                  <label><span>CANCEL VIA</span><select value={show.cancellation_provider || ''} disabled={showUpdatingId === show.id} onChange={(event) => void updateShow(show.id, { cancellation_provider: event.target.value ? event.target.value as OfficeShow['cancellation_provider'] : null })}>
+                    <option value="">Provider…</option><option value="TBO">TBO</option><option value="Travellanda">Travellanda</option>
+                  </select></label>
+                  <label><span>DEADLINE</span><input type="date" value={show.cancellation_deadline || ''} disabled={showUpdatingId === show.id} onChange={(event) => void updateShow(show.id, { cancellation_deadline: event.target.value || null })} /></label>
+                </div>
+
+                <div className="office-show-link-row">
+                  <label><Link size={12} /><input type="url" aria-label={`${show.show_name} SignNow link`} defaultValue={show.signnow_link || ''} placeholder="Attach SignNow booking link…" onBlur={(event) => {
+                    const value = event.currentTarget.value.trim() || null;
+                    if (value !== (show.signnow_link || null)) void updateShow(show.id, { signnow_link: value });
+                  }} /></label>
+                  {show.signnow_status && <span className="office-signnow-status">{show.signnow_status}</span>}
+                  <button type="button" className="office-copy-outreach" disabled={!show.mailshake_copy} onClick={() => void copyShowOutreach(show)}>
+                    <Copy size={12} /> COPY MAILSHAKE COPY
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className="office-show-empty">
+            {showLoading ? <RefreshCw size={17} className="office-spin" /> : <CalendarDays size={17} />}
+            <strong>{officeShows.length ? 'No shows match this filter.' : 'The radar is clear.'}</strong>
+            <span>{officeShows.length ? 'Choose another filter to see tracked shows.' : 'Sync connected sources, upload a pricing sheet, or add a show above.'}</span>
+          </div>
+        )}
+      </section>
+
       <div className={`office-sync-note${syncMessage ? ' office-sync-note--warning' : ''}`}>
         {apiConnected ? <Wifi size={13} /> : <WifiOff size={13} />}
         <span>{syncMessage || (apiConnected ? 'Agent updates are syncing through the protected status endpoint.' : 'Status endpoint unavailable. Please retry in a moment.')}</span>
