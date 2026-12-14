@@ -232,6 +232,33 @@
   border-color: rgba(212, 175, 55, 0.32);
 }
 
+.office-team-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border: 1px solid rgba(143, 165, 164, 0.18);
+  border-radius: 99px;
+  background: rgba(20, 30, 36, 0.6);
+  color: #c3cfca;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.office-team-badge--tech {
+  color: #8fd9e0;
+  border-color: rgba(143, 217, 224, 0.28);
+}
+.office-team-badge--operations {
+  color: #b9e2a8;
+  border-color: rgba(185, 226, 168, 0.28);
+}
+.office-team-badge--sales {
+  color: #f4c89d;
+  border-color: rgba(244, 200, 157, 0.28);
+}
+
 .office-overview-count {
   display: flex;
   align-items: baseline;

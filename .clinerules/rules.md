@@ -1,8 +1,8 @@
 # Project Rules & Stack Standards: qgstore-app
 
 ## Project Context
-- B2B lead generation web app for trade show exhibitor leads
-- Stack: React + TypeScript (`src/App.tsx`), Node.js (`server.ts` / `server.js`), Supabase (`extracted_leads` table), deployed on Hostinger
+- B2B lead generation & event housing operations web app for trade show exhibitor leads
+- Stack: React + TypeScript (`src/App.tsx`), Node.js (`server.ts` / `server.js`), Supabase (`agent_status`, `extracted_leads`, `show_operations`), deployed on Hostinger
 
 ## LLM Providers
 - Multi-provider pool using Gemini, Groq, and Mistral only
@@ -10,16 +10,24 @@
 ## Core Rules
 - Preserve existing working features; avoid breaking changes
 - Never run `npm audit fix --force`. Use `package.json` `overrides` for transitive dependencies
-- Always verify the build passes after edits
+- Always verify the build passes (`npm run lint` and `npm run build`) after edits
 - Keep responses concise and actionable
 
-## Digital Office Status
+## Digital Office Status & 8-Agent Teams
 - At the start of a major task, call `node scripts/office-ping.mjs "<Agent Name>" working "<Short task description>"`. On success, call `node scripts/office-ping.mjs "<Agent Name>" done "<Brief result>"`; on failure, call it with `error` and a brief reason.
-- Use only the configured agent names: `App Builder`, `Scraper & API`, `Security & Deploy`, `UI & 3D Designer`, `AI Architect & Scout`, `Booking & Ops Agent`, `Pricing & Hotel Analyst`, or `Client Closer & Follow-Up`.
+- Use ONLY the canonical 8 agent names across 3 teams:
+  - **Tech Team (Do NOT alter core logic unless explicitly requested):** `App Builder`, `Security & Deploy`, `UI & 3D Designer`, `AI Architect & Scout`
+  - **Operations Team:** `Locator`, `Pricing`
+  - **Sales Team:** `Sales Agent`, `Client Closer & Follow-Up`
+
+## Critical Shell & Tool Rules (Git Bash on Windows)
+- Never wrap shell commands in JSON arrays or square brackets like `["command"]`. Pass a plain single-line string only.
+- Never prefix commands with `cmd /c` or PowerShell wrappers. The terminal is Git Bash on Windows: run standard unix/node/git commands directly (e.g., `npm run lint`, `npm run build`, `git status`).
+- Use file read/write/replace tools directly instead of bash scripts for editing files.
 
 ## Environment Configuration
 - Load `.env` and `.env.local` via dotenv (server.ts loads `.env.local` first, then `.env`)
-- Key environment variables: OFFICE_API_URL, OFFICE_API_KEY, SITE_URL, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, OFFICE_USERNAME, OFFICE_PASSWORD, OFFICE_API_KEY, OFFICE_SESSION_SECRET
+- Key environment variables: OFFICE_API_URL, OFFICE_API_KEY, SITE_URL, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, OFFICE_USERNAME, OFFICE_PASSWORD, OFFICE_SESSION_SECRET
 - Do not commit `.env` files - they are gitignored
 
 ## TypeScript & JavaScript

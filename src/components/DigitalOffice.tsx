@@ -200,6 +200,17 @@ const AGENT_BADGES: Record<AgentName, string> = {
   'Client Closer & Follow-Up': 'CLOSE',
 };
 
+const AGENT_TEAMS: Record<AgentName, 'Tech' | 'Operations' | 'Sales'> = {
+  'App Builder': 'Tech',
+  'Security & Deploy': 'Tech',
+  'UI & 3D Designer': 'Tech',
+  'AI Architect & Scout': 'Tech',
+  'Locator': 'Operations',
+  'Pricing': 'Operations',
+  'Sales Agent': 'Sales',
+  'Client Closer & Follow-Up': 'Sales',
+};
+
 function formatFreshness(updatedAt: string, now: number) {
   const timestamp = Date.parse(updatedAt);
   if (!Number.isFinite(timestamp)) return 'unknown';
@@ -608,25 +619,23 @@ export default function DigitalOffice() {
   const [activityLog, setActivityLog] = useState<ActivityItem[]>([]);
   const [chatThreads, setChatThreads] = useState<Record<AgentName, AgentChatMessage[]>>({
     'App Builder': [],
-    'Scraper & API': [],
     'Security & Deploy': [],
     'UI & 3D Designer': [],
     'AI Architect & Scout': [],
-    'Booking & Ops Agent': [],
     'Locator': [],
     'Pricing': [],
     'Sales Agent': [],
+    'Client Closer & Follow-Up': [],
   });
   const [chatDrafts, setChatDrafts] = useState<Record<AgentName, string>>({
     'App Builder': '',
-    'Scraper & API': '',
     'Security & Deploy': '',
     'UI & 3D Designer': '',
     'AI Architect & Scout': '',
-    'Booking & Ops Agent': '',
     'Locator': '',
     'Pricing': '',
     'Sales Agent': '',
+    'Client Closer & Follow-Up': '',
   });
   const [chatSendingAgent, setChatSendingAgent] = useState<AgentName | null>(null);
   const [chatNotice, setChatNotice] = useState('');
@@ -723,22 +732,22 @@ export default function DigitalOffice() {
     setAgents(INITIAL_AGENTS);
     setChatThreads({
       'App Builder': [],
-      'Scraper & API': [],
       'Security & Deploy': [],
       'UI & 3D Designer': [],
       'AI Architect & Scout': [],
-      'Booking & Ops Agent': [],
-      'Pricing & Hotel Analyst': [],
+      'Locator': [],
+      'Pricing': [],
+      'Sales Agent': [],
       'Client Closer & Follow-Up': [],
     });
     setChatDrafts({
       'App Builder': '',
-      'Scraper & API': '',
       'Security & Deploy': '',
       'UI & 3D Designer': '',
       'AI Architect & Scout': '',
-      'Booking & Ops Agent': '',
-      'Pricing & Hotel Analyst': '',
+      'Locator': '',
+      'Pricing': '',
+      'Sales Agent': '',
       'Client Closer & Follow-Up': '',
     });
     setChatNotice('');
@@ -1456,7 +1465,7 @@ export default function DigitalOffice() {
         <div style={{ flex: 1 }}>
           <div className="office-kicker"><span /> LIVE AGENT FLOOR · QG SYSTEMS</div>
           <h2>Digital <em>Office</em></h2>
-          <p>Six specialists, one shared workspace. Watch the operation unfold.</p>
+          <p>Eight specialists, one shared workspace. Watch the operation unfold.</p>
         </div>
         <div className="office-header-actions">
           <div className="office-live-state">
@@ -1480,6 +1489,9 @@ export default function DigitalOffice() {
             <span className="office-chip-name">{agent.agent_name}</span>
             <span className={`office-status-pill office-status-pill--${agent.status}`}>
               <i />{agent.status}
+            </span>
+            <span className={`office-team-badge office-team-badge--${AGENT_TEAMS[agent.agent_name].toLowerCase()}`}>
+              {AGENT_TEAMS[agent.agent_name]}
             </span>
           </div>
         ))}

@@ -775,8 +775,8 @@ var OFFICE_CHAT_PROFILES = {
     guidance: "Focus on practical AI tools and agent workflow improvements; propose changes to other agent profiles for approval before editing them."
   },
   "Locator": {
-    role: "show details intake and verification specialist",
-    guidance: "Focus on intake and verify show details (show name, dates, venue/city, official links, and exhibitor/sponsor/speaker signals) and hand off structured show briefs to Pricing."
+    role: "24/7 show intake and Pricing handoff specialist",
+    guidance: "Single mission: 24/7 trade-show show intake. From show threads and official sources, extract the show name, dates, venue/city, official links, and exhibitor/sponsor/speaker signals. Flag any missing information instead of guessing. Output a structured Show Brief for the Pricing agent so it can compare Convention vs Direct rates and distances. Do not analyze prices, book rooms, or send outreach; that work belongs to Pricing, Sales Agent, and Client Closer & Follow-Up. Ping `Locator` working at task start and `Locator` done on completion."
   },
   "Pricing": {
     role: "pricing analyst for Convention Rates vs Direct Rates",
@@ -836,7 +836,7 @@ function normalizeOfficeChatShowContext(value) {
   });
 }
 async function loadOfficeChatShowContext(agentName) {
-  if (agentName !== "Pricing & Hotel Analyst" && agentName !== "Client Closer & Follow-Up") return [];
+  if (agentName !== "Pricing" && agentName !== "Client Closer & Follow-Up") return [];
   if (!officeSupabase) return [];
   try {
     const { data, error } = await officeSupabase.from("show_operations").select("show_name, venue, city_state, start_date, nights, pricing_status, booking_platform, cancellation_deadline, hotel_offers, mailshake_status, signnow_status, signnow_link").order("start_date", { ascending: true, nullsFirst: false }).limit(12);
