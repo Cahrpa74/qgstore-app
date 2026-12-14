@@ -5,12 +5,12 @@ import './DigitalOffice.css';
 
 type AgentName =
   | 'App Builder'
-  | 'Scraper & API'
   | 'Security & Deploy'
   | 'UI & 3D Designer'
   | 'AI Architect & Scout'
-  | 'Booking & Ops Agent'
-  | 'Pricing & Hotel Analyst'
+  | 'Locator'
+  | 'Pricing'
+  | 'Sales Agent'
   | 'Client Closer & Follow-Up';
 type AgentStatus = 'idle' | 'working' | 'error' | 'done';
 type CameraPreset = 'overview' | 'desks' | 'lounge';
@@ -91,12 +91,12 @@ const DESK_YS = [84, 84, 84, 84, 279, 279, 279, 279];
 const LOUNGE_XS = [140, 320, 500, 620, 985, 1100, 1210, 1430];
 const AGENT_NAMES: AgentName[] = [
   'App Builder',
-  'Scraper & API',
   'Security & Deploy',
   'UI & 3D Designer',
   'AI Architect & Scout',
-  'Booking & Ops Agent',
-  'Pricing & Hotel Analyst',
+  'Locator',
+  'Pricing',
+  'Sales Agent',
   'Client Closer & Follow-Up',
 ];
 const INITIAL_AGENTS: AgentState[] = AGENT_NAMES.map((agent_name) => ({
@@ -126,23 +126,23 @@ const STATUS_COLORS: Record<AgentStatus, string> = {
 
 const AGENT_ROLES: Record<AgentName, string> = {
   'App Builder': 'application engineer',
-  'Scraper & API': 'trade-show directory researcher',
   'Security & Deploy': 'security and deployment specialist',
   'UI & 3D Designer': 'interface and 3D designer',
   'AI Architect & Scout': 'AI ecosystem architect and scout',
-  'Booking & Ops Agent': 'trade-show booking and operations specialist',
-  'Pricing & Hotel Analyst': 'trade-show pricing and hotel analyst',
+  'Locator': 'show details intake and verification specialist',
+  'Pricing': 'pricing analyst for Convention Rates vs Direct Rates',
+  'Sales Agent': 'lead list gathering and campaign outreach specialist',
   'Client Closer & Follow-Up': 'client closing and follow-up specialist',
 };
 
 const VOICE_PROFILES: Record<AgentName, { pitch: number; rate: number }> = {
   'App Builder': { pitch: 1.08, rate: 1.02 },
-  'Scraper & API': { pitch: 0.94, rate: 1.12 },
   'Security & Deploy': { pitch: 0.78, rate: 0.92 },
   'UI & 3D Designer': { pitch: 1.24, rate: 1.06 },
   'AI Architect & Scout': { pitch: 1.16, rate: 0.98 },
-  'Booking & Ops Agent': { pitch: 0.88, rate: 1.14 },
-  'Pricing & Hotel Analyst': { pitch: 1.02, rate: 0.96 },
+  'Locator': { pitch: 0.88, rate: 1.14 },
+  'Pricing': { pitch: 1.02, rate: 0.96 },
+  'Sales Agent': { pitch: 0.94, rate: 1.05 },
   'Client Closer & Follow-Up': { pitch: 0.98, rate: 1.08 },
 };
 
@@ -152,10 +152,10 @@ const ORDER_PRESETS: Record<AgentName, Array<{ label: string; order: string }>> 
     { label: 'Fix bug', order: 'Trace and fix the reported bug at its root cause. Add focused verification and preserve unrelated behavior.' },
     { label: 'Review code', order: 'Review the relevant implementation for correctness and maintainability. Report actionable findings with file references.' },
   ],
-  'Scraper & API': [
-    { label: 'Inspect directory', order: 'Inspect the provided exhibitor directory and identify its pagination, filters, and data fields before extraction.' },
-    { label: 'Verify records', order: 'Verify the supplied exhibitor records against their source pages and preserve source URLs and evidence.' },
-    { label: 'Check API', order: 'Check the relevant directory API behavior and report its response shape, pagination, and failure cases.' },
+  'Sales Agent': [
+    { label: 'Gather leads', order: 'Collect lead/email lists from Sales files, Discord, and AI LeadGen Pro exports. Exclude generic role and blocked system emails.' },
+    { label: 'Clean lists', order: 'Verify email status (VERIFIED/PATTERN/UNAVAILABLE) and export clean, campaign-ready lead lists.' },
+    { label: 'Prepare outreach', order: 'Prepare Mailshake-ready lead lists with verified contact information.' },
   ],
   'Security & Deploy': [
     { label: 'Check deployment', order: 'Review the latest deployment status and logs, identify actionable failures, and report evidence before changing anything.' },
@@ -172,15 +172,15 @@ const ORDER_PRESETS: Record<AgentName, Array<{ label: string; order: string }>> 
     { label: 'Scout AI tools', order: 'Research practical AI tools, APIs, or integrations that fit the current project stack and constraints. Return source-backed recommendations before making changes.' },
     { label: 'Refine workflow', order: "Identify one measurable agent workflow improvement and present the proposed change for user approval before editing another agent's instructions." },
   ],
-  'Booking & Ops Agent': [
-    { label: 'Unworked shows', order: 'Review the supplied Gmail show threads, identify unworked trade shows, and prepare a prioritized booking checklist. Do not send messages.' },
-    { label: 'Compare hotels', order: 'Compare the supplied Con and TBO hotel pricing sheets, including price, terms, and TBO/Travellanda free-cancellation deadlines. Cite the source rows and do not book.' },
-    { label: 'Draft outreach', order: 'Prepare a Mailshake follow-up or SignNow booking-template draft for review. Do not send, sign, or submit anything without explicit user approval.' },
+  'Locator': [
+    { label: 'Intake show details', order: 'Review show threads, identify show details (name, dates, venue, official links, exhibitor/sponsor/speaker signals), and prepare structured show briefs for Pricing handoff.' },
+    { label: 'Verify show data', order: 'Validate show details against official sources and surface any missing or inconsistent data fields.' },
+    { label: 'Hand off to Pricing', order: 'Prepare and structure show brief with all required data fields for the Pricing agent to analyze hotel options.' },
   ],
-  'Pricing & Hotel Analyst': [
-    { label: 'Top 3 hotels', order: 'Compare the supplied Conv/Contract, TBO, and Travellanda hotel rates for this show. Rank the best three using nightly rate, distance to venue, and quote spread; cite values and flag missing terms.' },
-    { label: 'Compare rates', order: 'Compare the available Conv/Contract, TBO, and Travellanda rates from the parsed sheet. Identify the lowest supplied nightly quote and any missing columns without inventing availability.' },
-    { label: 'Check distance', order: 'Rank hotel offers by distance to the show venue while comparing their supplied nightly rates. Note source gaps and cancellation terms that still need confirmation.' },
+  'Pricing': [
+    { label: 'Compare rates', order: 'Compare Convention Rates (including Sold Out, hosted, or discounted show blocks) vs Direct Rates from TBO and Travellanda. Flag missing terms.' },
+    { label: 'Check distance', order: 'Rank hotel offers by distance to the show venue while comparing their nightly rates and cancellation terms.' },
+    { label: 'Check availability', order: 'Verify room availability via TBO and Travellanda; note cancellation deadlines and booking terms.' },
   ],
   'Client Closer & Follow-Up': [
     { label: 'Draft reply', order: 'Draft a tailored follow-up using the supplied Mailshake reply and show record. Keep it as a draft; do not send anything.' },
@@ -191,12 +191,12 @@ const ORDER_PRESETS: Record<AgentName, Array<{ label: string; order: string }>> 
 
 const AGENT_BADGES: Record<AgentName, string> = {
   'App Builder': 'APP',
-  'Scraper & API': 'DATA',
   'Security & Deploy': 'SEC',
   'UI & 3D Designer': '3D',
   'AI Architect & Scout': 'AI',
-  'Booking & Ops Agent': 'OPS',
-  'Pricing & Hotel Analyst': 'RATE',
+  'Locator': 'OPS',
+  'Pricing': 'RATE',
+  'Sales Agent': 'LEAD',
   'Client Closer & Follow-Up': 'CLOSE',
 };
 
@@ -613,8 +613,9 @@ export default function DigitalOffice() {
     'UI & 3D Designer': [],
     'AI Architect & Scout': [],
     'Booking & Ops Agent': [],
-    'Pricing & Hotel Analyst': [],
-    'Client Closer & Follow-Up': [],
+    'Locator': [],
+    'Pricing': [],
+    'Sales Agent': [],
   });
   const [chatDrafts, setChatDrafts] = useState<Record<AgentName, string>>({
     'App Builder': '',
@@ -623,8 +624,9 @@ export default function DigitalOffice() {
     'UI & 3D Designer': '',
     'AI Architect & Scout': '',
     'Booking & Ops Agent': '',
-    'Pricing & Hotel Analyst': '',
-    'Client Closer & Follow-Up': '',
+    'Locator': '',
+    'Pricing': '',
+    'Sales Agent': '',
   });
   const [chatSendingAgent, setChatSendingAgent] = useState<AgentName | null>(null);
   const [chatNotice, setChatNotice] = useState('');

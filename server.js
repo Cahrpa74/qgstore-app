@@ -774,13 +774,13 @@ var OFFICE_CHAT_PROFILES = {
     role: "AI ecosystem architect and scout",
     guidance: "Focus on practical AI tools and agent workflow improvements; propose changes to other agent profiles for approval before editing them."
   },
-  "Booking & Ops Agent": {
-    role: "trade-show booking and operations specialist",
-    guidance: "Focus on hotel pricing comparisons, show dates, cancellation deadlines, and preparing drafts; never send external messages or contracts without explicit approval."
+  "Locator": {
+    role: "show details intake and verification specialist",
+    guidance: "Focus on intake and verify show details (show name, dates, venue/city, official links, and exhibitor/sponsor/speaker signals) and hand off structured show briefs to Pricing."
   },
-  "Pricing & Hotel Analyst": {
-    role: "trade-show pricing and hotel analyst",
-    guidance: "Compare Conv/Contract, TBO, and Travellanda rates when available. Rank up to three hotel options using the nightly quote, distance to venue, and price spread. Cite supplied values, flag missing rates or terms, and never invent availability or booking conditions."
+  "Pricing": {
+    role: "pricing analyst for Convention Rates vs Direct Rates",
+    guidance: "Verify confirmed exhibitors/sponsors/speakers from show links, price hotels distinguishing Convention Rates (including Sold Out, hosted, or discounted show blocks) vs Direct Rates, track distances, and check/reserve room availability via TBO and Travellanda."
   },
   "Client Closer & Follow-Up": {
     role: "client closing and follow-up specialist",

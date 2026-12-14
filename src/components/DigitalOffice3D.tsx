@@ -4,12 +4,12 @@ import * as THREE from 'three';
 type AgentStatus = 'idle' | 'working' | 'done' | 'error';
 type AgentName =
   | 'App Builder'
-  | 'Scraper & API'
   | 'Security & Deploy'
   | 'UI & 3D Designer'
   | 'AI Architect & Scout'
-  | 'Booking & Ops Agent'
-  | 'Pricing & Hotel Analyst'
+  | 'Locator'
+  | 'Pricing'
+  | 'Sales Agent'
   | 'Client Closer & Follow-Up';
 type CameraPreset = 'overview' | 'desks' | 'lounge';
 
@@ -31,15 +31,15 @@ interface DigitalOffice3DProps {
 const AGENT_COLORS = ['#c19a50', '#277d75', '#46508f', '#aa263b', '#438564', '#bd7045', '#bd8b38', '#416d91'];
 const AGENT_SKIN_COLORS = ['#f0bd91', '#d99b76', '#e5b496', '#e8b494', '#c98567', '#e4ad85', '#d99c7d', '#e2ae90'];
 const AGENT_HAIR_COLORS = ['#20232a', '#2a2529', '#24242e', '#352329', '#382d25', '#342934', '#28242b', '#302b31'];
-const AGENT_BADGES = ['APP', 'DATA', 'SEC', '3D', 'SCOUT', 'OPS', 'PRICE', 'CLOSE'];
+const AGENT_BADGES = ['APP', 'SEC', '3D', 'AI', 'OPS', 'RATE', 'LEAD', 'CLOSE'];
 const AGENT_NAMES: AgentName[] = [
   'App Builder',
-  'Scraper & API',
   'Security & Deploy',
   'UI & 3D Designer',
   'AI Architect & Scout',
-  'Booking & Ops Agent',
-  'Pricing & Hotel Analyst',
+  'Locator',
+  'Pricing',
+  'Sales Agent',
   'Client Closer & Follow-Up',
 ];
 const DESK_XS = [-20, -14.3, -8.6, -2.9, 2.9, 8.6, 14.3, 20];

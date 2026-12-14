@@ -7,12 +7,12 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const defaultApiUrl = 'http://127.0.0.1:3000/api/agent-status';
 const allowedAgents = new Set([
   'App Builder',
-  'Scraper & API',
   'Security & Deploy',
   'UI & 3D Designer',
   'AI Architect & Scout',
-  'Booking & Ops Agent',
-  'Pricing & Hotel Analyst',
+  'Locator',
+  'Pricing',
+  'Sales Agent',
   'Client Closer & Follow-Up',
 ]);
 const allowedStatuses = new Set(['working', 'idle', 'done', 'error']);

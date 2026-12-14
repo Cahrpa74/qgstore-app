@@ -1,5 +1,7 @@
 create table if not exists public.agent_status (
   agent_name text primary key,
+  team text not null default 'Tech'
+    check (team in ('Tech', 'Operations', 'Sales')),
   status text not null default 'idle'
     check (status in ('idle', 'working', 'error', 'done')),
   current_task text not null default '',
@@ -12,16 +14,16 @@ revoke all privileges on table public.agent_status from public, anon, authentica
 
 drop policy if exists "Agent status is readable by app clients" on public.agent_status;
 
-insert into public.agent_status (agent_name, status, current_task)
+insert into public.agent_status (agent_name, team, status, current_task)
 values
-  ('App Builder', 'idle', ''),
-  ('Scraper & API', 'idle', ''),
-  ('Security & Deploy', 'idle', ''),
-  ('UI & 3D Designer', 'idle', ''),
-  ('AI Architect & Scout', 'idle', ''),
-  ('Booking & Ops Agent', 'idle', ''),
-  ('Pricing & Hotel Analyst', 'idle', ''),
-  ('Client Closer & Follow-Up', 'idle', '')
+  ('App Builder', 'Tech', 'idle', ''),
+  ('Security & Deploy', 'Tech', 'idle', ''),
+  ('UI & 3D Designer', 'Tech', 'idle', ''),
+  ('AI Architect & Scout', 'Tech', 'idle', ''),
+  ('Locator', 'Operations', 'idle', ''),
+  ('Pricing', 'Operations', 'idle', ''),
+  ('Sales Agent', 'Sales', 'idle', ''),
+  ('Client Closer & Follow-Up', 'Sales', 'idle', '')
 on conflict (agent_name) do nothing;
 
 do $$
