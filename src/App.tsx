@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, FormEvent } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
-import { Search, ShieldCheck, Globe, Mail, Link2, Activity, Upload, Download, FileSpreadsheet, AlertTriangle, X, Square, Phone, MapPin, ExternalLink, RotateCcw, Briefcase, CheckCircle2, Menu, BarChart3, Users, Settings, Copy, Trash2, Play, Save, LayoutDashboard } from 'lucide-react';
+import { Search, ShieldCheck, Globe, Mail, Link2, Activity, Upload, Download, FileSpreadsheet, AlertTriangle, X, Square, Phone, MapPin, ExternalLink, RotateCcw, Briefcase, CheckCircle2, Menu, BarChart3, Users, Settings, Copy, Trash2, Play, Save, LayoutDashboard, LockKeyhole, LogOut, RefreshCw } from 'lucide-react';
 import { cn } from './lib/utils';
 import { ApiTierMode, LeadGenResult, Lead, CompanyIntel } from './types';
 import { leadGenService, TargetInput } from './lib/gemini';
@@ -1934,28 +1934,82 @@ const LeadFinder = () => {
 
 
 export default function App() {
-  const [activeSection, setActiveSection] = useState<SectionId>(isOfficeRoute() ? 'digitaloffice' : 'leadgen');
+  const [officeAuthed, setOfficeAuthed] = useState(false);
+  const [officeAuthChecked, setOfficeAuthChecked] = useState(false);
+  const [officeLoginError, setOfficeLoginError] = useState('');
+  const [officeLoginBusy, setOfficeLoginBusy] = useState(false);
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+
+  const [activeSection, setActiveSection] = useState<SectionId>('digitaloffice');
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
-    const handlePopState = () => {
-      setActiveSection(isOfficeRoute() ? 'digitaloffice' : 'leadgen');
+    let active = true;
+    const checkSession = async () => {
+      try {
+        const response = await fetch('/api/office/me', {
+          cache: 'no-store',
+          credentials: 'same-origin',
+        });
+        if (!response.ok) throw new Error(`Unable to verify office session (${response.status})`);
+        const payload = await response.json();
+        if (active) setOfficeAuthed(payload.authenticated === true);
+      } catch {
+        if (active) setOfficeAuthed(false);
+      } finally {
+        if (active) setOfficeAuthChecked(true);
+      }
     };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!event.ctrlKey || !event.shiftKey || event.key.toLowerCase() !== 'o' || event.repeat) return;
-      event.preventDefault();
-      const isOffice = isOfficeRoute();
-      window.history.pushState({}, '', isOffice ? '/' : OFFICE_ROUTE);
-      setActiveSection(isOffice ? 'leadgen' : 'digitaloffice');
-    };
-
-    window.addEventListener('popstate', handlePopState);
-    window.addEventListener('keydown', handleKeyDown);
+    void checkSession();
     return () => {
-      window.removeEventListener('popstate', handlePopState);
-      window.removeEventListener('keydown', handleKeyDown);
+      active = false;
     };
   }, []);
+
+  const handleOfficeLogin = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setOfficeLoginBusy(true);
+    setOfficeLoginError('');
+    try {
+      const response = await fetch('/api/office/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        body: JSON.stringify({ username: loginUsername, password: loginPassword }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'Unable to sign in.');
+      if (payload.authenticated !== true) throw new Error('Invalid username or password.');
+      setOfficeAuthed(true);
+      setLoginUsername('');
+      setLoginPassword('');
+    } catch (error) {
+      setOfficeLoginError(error instanceof Error ? error.message : 'Unable to sign in.');
+    } finally {
+      setOfficeLoginBusy(false);
+    }
+  };
+
+  const handleOfficeLogout = async () => {
+    try {
+      const response = await fetch('/api/office/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      if (!response.ok) throw new Error(`Logout failed (${response.status})`);
+    } catch {
+      // Ignore logout errors; local state is cleared regardless.
+    }
+    setOfficeAuthed(false);
+    setLoginUsername('');
+    setLoginPassword('');
+    setOfficeLoginError('');
+  };
+
+  const isOfficePath = window.location.pathname.replace(/\/+$/, '') === OFFICE_ROUTE;
 
   return (
     <div className="min-h-screen relative overflow-x-hidden font-sans selection:bg-gold-500/30 selection:text-white">
@@ -1964,8 +2018,100 @@ export default function App() {
       <div className="fixed bottom-[-5%] right-[-5%] w-[30%] h-[30%] bg-gold-900/15 rounded-full blur-[100px] pointer-events-none" />
       <div className="fixed top-[40%] right-[10%] w-[20%] h-[20%] bg-gold-500/5 rounded-full blur-[120px] pointer-events-none" />
 
-      {/* Top Navigation Rail (Immersive Branding) */}
-      <nav className="fixed top-0 left-0 w-full h-20 px-8 flex justify-between items-center z-50 bg-[#0a0800]/40 backdrop-blur-xl border-b border-white/5">
+      {/* Public root route: clean, no Sidebar, no admin/agent chrome */}
+      {!isOfficePath && (
+        <>
+          <main className="pt-24 pb-20 px-8 max-w-screen-2xl mx-auto min-h-screen">
+            <div className="text-center py-32">
+              <div className="inline-flex items-center gap-2 rounded-full bg-white/5 px-4 py-1.5 border border-white/10 mb-6">
+                <span className="w-2 h-2 rounded-full bg-gold-500 animate-pulse" />
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Public Gateway</span>
+              </div>
+              <h1 className="text-5xl md:text-6xl font-bold text-white tracking-tight mb-6">
+                LeadGen <span className="text-gold-400 italic">Pro</span>
+              </h1>
+              <p className="text-lg text-slate-400 max-w-2xl mx-auto mb-10 leading-relaxed">
+                Enterprise-grade lead generation agent with AI search grounding and brand architecture intelligence.
+              </p>
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+                <a
+                  href={OFFICE_ROUTE}
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-gold-500 text-black font-bold rounded-lg text-sm tracking-wide hover:bg-gold-400 transition-colors"
+                >
+                  <LockKeyhole size={16} /> Admin access
+                </a>
+              </div>
+            </div>
+          </main>
+        </>
+      )}
+
+      {isOfficePath && !officeAuthChecked && (
+        <main className="pt-20 px-8 max-w-screen-2xl mx-auto min-h-screen flex items-center justify-center">
+          <div className="text-center">
+            <Activity className="h-8 w-8 animate-spin text-gold-400 mb-3" />
+            <p className="text-slate-400 text-sm">Verifying administrator session…</p>
+          </div>
+        </main>
+      )}
+      {isOfficePath && officeAuthChecked && !officeAuthed && (
+        <section className="fixed inset-0 z-50 flex items-center justify-center bg-[#0a0800]/90 backdrop-blur-sm">
+          <div className="w-full max-w-sm p-6 rounded-lg border border-white/10 bg-[#0a0800]/60 text-center shadow-2xl">
+            <div className="office-auth-mark"><LockKeyhole size={24} /></div>
+            <h2 className="mt-4 text-xl font-bold text-white tracking-widest">Admin <em className="text-gold-400">access</em></h2>
+            <p className="text-slate-400 text-sm mb-6">Sign in to enter the Digital Office. This workspace is private.</p>
+            <form className="space-y-3" onSubmit={handleOfficeLogin}>
+              <label className="text-[10px] uppercase tracking-wider text-slate-400 font-bold flex flex-col gap-1">
+                <span>Username</span>
+                <input
+                  className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-gold-500"
+                  autoComplete="off"
+                  required
+                  maxLength={128}
+                  value={loginUsername}
+                  onChange={(event) => setLoginUsername(event.target.value)}
+                  placeholder="Office username"
+                />
+              </label>
+              <label className="text-[10px] uppercase tracking-wider text-slate-400 font-bold flex flex-col gap-1">
+                <span>Password</span>
+                <input
+                  className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-gold-500"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  maxLength={1024}
+                  value={loginPassword}
+                  onChange={(event) => setLoginPassword(event.target.value)}
+                  placeholder="Your password"
+                />
+              </label>
+              {officeLoginError && <div className="text-[11px] text-red-400 mb-2">{officeLoginError}</div>}
+              <button
+                type="submit"
+                className="w-full px-4 py-2 bg-gold-500 text-black font-bold rounded hover:bg-gold-400 disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+                disabled={officeLoginBusy}
+              >
+                {officeLoginBusy ? (
+                  <>
+                    <RefreshCw size={14} className="animate-spin" /> Verifying…
+                  </>
+                ) : (
+                  <>
+                    <LockKeyhole size={15} /> Enter Office
+                  </>
+                )}
+              </button>
+              <div className="text-[10px] text-slate-500 mt-2">Session encrypted · Private access only</div>
+            </form>
+          </div>
+        </section>
+      )}
+
+      {isOfficePath && officeAuthed && (
+        <>
+          {/* Top Navigation Rail (Immersive Branding) */}
+          <nav className="fixed top-0 left-0 w-full h-20 px-8 flex justify-between items-center z-50 bg-[#0a0800]/40 backdrop-blur-xl border-b border-white/5">
         <div className="flex items-center gap-5">
            <div className="h-10 w-10 bg-gradient-to-br from-gold-400 to-amber-600 rounded-xl flex items-center justify-center shadow-[0_0_25px_rgba(212,175,55,0.3)] animate-pulse">
               <Activity className="w-6 h-6 text-white" />
@@ -1981,10 +2127,14 @@ export default function App() {
            </div>
         </div>
 
-      </nav>
+          </nav>
+        </>
+      )}
 
-      {/* Primary Command Viewport */}
-      <main className="pt-28 pb-20 relative z-10 min-h-screen">
+      {isOfficePath && officeAuthed && (
+        <>
+          {/* Primary Command Viewport */}
+          <main className="pt-28 pb-20 relative z-10 min-h-screen">
         <Sidebar
           active={activeSection}
           onSelect={setActiveSection}
@@ -2076,10 +2226,14 @@ export default function App() {
             )}
           </AnimatePresence>
         </div>
-      </main>
+          </main>
+        </>
+      )}
 
-      {/* Bottom Status Ticker (Immersive Theme) */}
-      <footer className="fixed bottom-0 left-0 w-full px-8 py-4 bg-black/60 backdrop-blur-2xl border-t border-white/5 flex justify-between items-center z-50">
+      {isOfficePath && officeAuthed && (
+        <>
+          {/* Bottom Status Ticker (Immersive Theme) */}
+          <footer className="fixed bottom-0 left-0 w-full px-8 py-4 bg-black/60 backdrop-blur-2xl border-t border-white/5 flex justify-between items-center z-50">
         <div className="flex gap-10">
           <div className="flex items-center gap-3">
              <div className="w-1.5 h-1.5 bg-gold-400 rounded-full shadow-[0_0_8px_cyan]" />
@@ -2107,7 +2261,9 @@ export default function App() {
         <div className="text-[9px] font-mono text-slate-500 uppercase tracking-widest font-bold opacity-30 select-none">
           Secure_Command_Shell_01 // Sess_ID: AI_LGEN_884P
         </div>
-      </footer>
+          </footer>
+        </>
+      )}
     </div>
   );
 }
