@@ -7,6 +7,7 @@ type AgentName =
   | 'Security & Deploy'
   | 'UI & 3D Designer'
   | 'AI Architect & Scout'
+  | 'LeadGen & Verify'
   | 'Locator'
   | 'Pricing'
   | 'Sales Agent'
@@ -37,6 +38,7 @@ const AGENT_ROLES: Record<AgentName, string> = {
   'Security & Deploy': 'security and deployment specialist',
   'UI & 3D Designer': 'interface and 3D designer',
   'AI Architect & Scout': 'AI ecosystem architect and scout',
+  'LeadGen & Verify': 'lead generation and email verification specialist',
   'Locator': '24/7 show intake and Pricing handoff specialist',
   'Pricing': 'pricing analyst for Convention vs Direct rates',
   'Sales Agent': 'lead outreach and mailshake campaign specialist',
@@ -48,6 +50,7 @@ const AGENT_MISSIONS: Record<AgentName, string> = {
   'Security & Deploy': 'Guard deployment health, security headers, and reversible infrastructure changes.',
   'UI & 3D Designer': 'Polish visual hierarchy, responsive behavior, and the WebGL office floor.',
   'AI Architect & Scout': 'Research practical AI tools and propose agent workflow improvements.',
+  'LeadGen & Verify': 'Build and maintain the QuickEnrich-powered lead enrichment and strict email verification pipeline. Ensure only verified_valid contacts are marked ready for Mailshake campaigns; quarantine invalid and risky contacts to protect sender domain reputation.',
   'Locator': '24/7 trade-show intake: extract show briefs and hand them to Pricing.',
   'Pricing': 'Compare Convention vs Direct hotel rates and check TBO / Travellanda availability.',
   'Sales Agent': 'Run lead generation batches and warm exhibitor outreach campaigns.',

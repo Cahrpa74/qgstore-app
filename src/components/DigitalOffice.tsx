@@ -8,6 +8,7 @@ type AgentName =
   | 'Security & Deploy'
   | 'UI & 3D Designer'
   | 'AI Architect & Scout'
+  | 'LeadGen & Verify'
   | 'Locator'
   | 'Pricing'
   | 'Sales Agent'
@@ -94,6 +95,7 @@ const AGENT_NAMES: AgentName[] = [
   'Security & Deploy',
   'UI & 3D Designer',
   'AI Architect & Scout',
+  'LeadGen & Verify',
   'Locator',
   'Pricing',
   'Sales Agent',
@@ -129,6 +131,7 @@ const AGENT_ROLES: Record<AgentName, string> = {
   'Security & Deploy': 'security and deployment specialist',
   'UI & 3D Designer': 'interface and 3D designer',
   'AI Architect & Scout': 'AI ecosystem architect and scout',
+  'LeadGen & Verify': 'lead generation and email verification specialist',
   'Locator': 'show details intake and verification specialist',
   'Pricing': 'pricing analyst for Convention Rates vs Direct Rates',
   'Sales Agent': 'lead list gathering and campaign outreach specialist',
@@ -140,6 +143,7 @@ const VOICE_PROFILES: Record<AgentName, { pitch: number; rate: number }> = {
   'Security & Deploy': { pitch: 0.78, rate: 0.92 },
   'UI & 3D Designer': { pitch: 1.24, rate: 1.06 },
   'AI Architect & Scout': { pitch: 1.16, rate: 0.98 },
+  'LeadGen & Verify': { pitch: 0.92, rate: 1.04 },
   'Locator': { pitch: 0.88, rate: 1.14 },
   'Pricing': { pitch: 1.02, rate: 0.96 },
   'Sales Agent': { pitch: 0.94, rate: 1.05 },
@@ -155,6 +159,11 @@ const ORDER_PRESETS: Record<AgentName, Array<{ label: string; order: string }>> 
   'Sales Agent': [
     { label: 'Gather leads', order: 'Collect lead/email lists from Sales files, Discord, and AI LeadGen Pro exports. Exclude generic role and blocked system emails.' },
     { label: 'Clean lists', order: 'Verify email status (VERIFIED/PATTERN/UNAVAILABLE) and export clean, campaign-ready lead lists.' },
+    { label: 'Prepare outreach', order: 'Prepare Mailshake-ready lead lists with verified contact information.' },
+  ],
+  'LeadGen & Verify': [
+    { label: 'Enrich leads', order: 'Run QuickEnrich verification on lead list and filter for verified_valid contacts.' },
+    { label: 'Clean lists', order: 'Verify email status and export clean, campaign-ready lead lists.' },
     { label: 'Prepare outreach', order: 'Prepare Mailshake-ready lead lists with verified contact information.' },
   ],
   'Security & Deploy': [
@@ -194,6 +203,7 @@ const AGENT_BADGES: Record<AgentName, string> = {
   'Security & Deploy': 'SEC',
   'UI & 3D Designer': '3D',
   'AI Architect & Scout': 'AI',
+  'LeadGen & Verify': 'LV',
   'Locator': 'OPS',
   'Pricing': 'RATE',
   'Sales Agent': 'LEAD',
@@ -205,6 +215,7 @@ const AGENT_TEAMS: Record<AgentName, 'Tech' | 'Operations' | 'Sales'> = {
   'Security & Deploy': 'Tech',
   'UI & 3D Designer': 'Tech',
   'AI Architect & Scout': 'Tech',
+  'LeadGen & Verify': 'Tech',
   'Locator': 'Operations',
   'Pricing': 'Operations',
   'Sales Agent': 'Sales',

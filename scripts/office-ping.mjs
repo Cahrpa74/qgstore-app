@@ -14,6 +14,7 @@ const allowedAgents = new Set([
   'Pricing',
   'Sales Agent',
   'Client Closer & Follow-Up',
+  'LeadGen & Verify',
 ]);
 const allowedStatuses = new Set(['working', 'idle', 'done', 'error']);
 

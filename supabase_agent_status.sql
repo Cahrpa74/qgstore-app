@@ -20,6 +20,7 @@ values
   ('Security & Deploy', 'Tech', 'idle', ''),
   ('UI & 3D Designer', 'Tech', 'idle', ''),
   ('AI Architect & Scout', 'Tech', 'idle', ''),
+  ('LeadGen & Verify', 'Tech', 'idle', ''),
   ('Locator', 'Operations', 'idle', ''),
   ('Pricing', 'Operations', 'idle', ''),
   ('Sales Agent', 'Sales', 'idle', ''),

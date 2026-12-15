@@ -15,8 +15,8 @@
 
 ## Digital Office Status & 8-Agent Teams
 - At the start of a major task, call `node scripts/office-ping.mjs "<Agent Name>" working "<Short task description>"`. On success, call `node scripts/office-ping.mjs "<Agent Name>" done "<Brief result>"`; on failure, call it with `error` and a brief reason.
-- Use ONLY the canonical 8 agent names across 3 teams:
-  - **Tech Team (Do NOT alter core logic unless explicitly requested):** `App Builder`, `Security & Deploy`, `UI & 3D Designer`, `AI Architect & Scout`
+- Use ONLY the canonical 9 agent names across 3 teams:
+  - **Tech Team:** `App Builder`, `Security & Deploy`, `UI & 3D Designer`, `AI Architect & Scout`, `LeadGen & Verify`
   - **Operations Team:** `Locator`, `Pricing`
   - **Sales Team:** `Sales Agent`, `Client Closer & Follow-Up`
 

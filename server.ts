@@ -12,6 +12,7 @@ import {
 
 // Load platform variables first, then local overrides, then shared defaults.
 dotenvConfig({ path: '.env.local' });
+import { quickEnrich, batchEnrichVerify, enrichVerifyHandler } from "./server/leadVerifyPipeline";
 dotenvConfig({ path: '.env' });
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,6 +49,14 @@ const officeConfig = {
   password: process.env.OFFICE_PASSWORD || (isProduction ? '' : 'local-office-dev-passphrase'),
   apiKey: process.env.OFFICE_API_KEY?.trim() || (isProduction ? '' : 'local-office-hook-key-dev-only-not-for-production'),
   sessionSecret: process.env.OFFICE_SESSION_SECRET || (isProduction ? '' : 'local-office-session-secret-dev-only-not-for-production-2026'),
+};
+
+const quickEnrichConfig = {
+  apiKey: process.env.QUICK_ENRICH_API_KEY || '',
+  baseUrl: process.env.QUICK_ENRICH_BASE_URL || 'https://app.quickenrich.io',
+  snovClientId: process.env.SNOV_CLIENT_ID || '',
+  snovClientSecret: process.env.SNOV_CLIENT_SECRET || '',
+  apolloApiKey: process.env.APOLLO_API_KEY || '',
 };
 
 interface OfficeSessionPayload {
@@ -149,6 +158,10 @@ const OFFICE_CHAT_PROFILES: Record<string, { role: string; guidance: string }> =
   'AI Architect & Scout': {
     role: 'AI ecosystem architect and scout',
     guidance: 'Focus on practical AI tools and agent workflow improvements; propose changes to other agent profiles for approval before editing them.',
+  },
+  'LeadGen & Verify': {
+    role: 'lead generation and email verification specialist',
+    guidance: 'Focus on QuickEnrich API integration, strict email verification, and protecting sender domain reputation. Only verified_valid contacts are marked ready for Mailshake campaigns. invalid and risky are quarantined.',
   },
   'Locator': {
     role: '24/7 show intake and Pricing handoff specialist',
@@ -4043,6 +4056,64 @@ async function startServer() {
   app.get('/api/office/integrations', requireOfficeAccess, (_req, res) => {
     res.set('Cache-Control', 'no-store');
     return res.json(getOfficeIntegrationFlags());
+  });
+
+  // GET /api/employees/search - Search for employee by name/company/LinkedIn
+  app.get('/api/employees/search', requireOfficeAccess, async (req, res) => {
+    try {
+      const { first_name, last_name, company, linkedin_url } = req.query;
+      const options = {
+        first_name: typeof first_name === 'string' ? first_name : '',
+        last_name: typeof last_name === 'string' ? last_name : '',
+        company: typeof company === 'string' ? company : '',
+        linkedin_url: typeof linkedin_url === 'string' ? linkedin_url : undefined,
+      };
+      const results = await quickEnrich.searchPerson(options);
+      res.json({ success: true, results });
+    } catch (error) {
+      res.status(500).json({ error: (error as Error).message });
+    }
+  });
+
+  // POST /api/employees/bulk-find-verify - Bulk enrichment and verification
+  app.post('/api/employees/bulk-find-verify', requireOfficeAccess, async (req, res) => {
+    try {
+      const { emails, include_risky = false } = req.body;
+      if (!emails || !Array.isArray(emails) || emails.length === 0) {
+        return res.status(400).json({ error: 'emails array is required' });
+      }
+      const results = await quickEnrich.bulkFindVerify(emails, { include_risky });
+      res.json({ success: true, job_id: results.job_id, status: results.status });
+    } catch (error) {
+      res.status(500).json({ error: (error as Error).message });
+    }
+  });
+
+  // POST /api/leads/enrich-verify - Enrich and verify leads
+  app.post('/api/leads/enrich-verify', requireOfficeAccess, async (req, res) => {
+    try {
+      const { emails, names, companies, linkedin_urls } = req.body;
+      if (!emails || !Array.isArray(emails) || emails.length === 0) {
+        return res.status(400).json({ error: 'emails array is required' });
+      }
+      const results = await batchEnrichVerify(emails, names, companies, linkedin_urls);
+      // Filter: only return verified_valid results, quarantine invalid/risky
+      const verifiedResults = results.filter((r: any) => r.email_type === 'verified_valid');
+      const quarantinedResults = results.filter((r: any) => r.email_type !== 'verified_valid');
+      res.json({
+        total_processed: results.length,
+        verified_count: verifiedResults.length,
+        quarantined_count: quarantinedResults.length,
+        verified_results: verifiedResults,
+        quarantined_results: quarantinedResults,
+        summary: {
+          pass_rate: (verifiedResults.length / results.length) * 100,
+          quarantine_rate: (quarantinedResults.length / results.length) * 100,
+        },
+      });
+    } catch (error) {
+      res.status(500).json({ error: (error as Error).message });
+    }
   });
 
   app.get('/api/office/shows', requireOfficeAccess, async (_req, res) => {
