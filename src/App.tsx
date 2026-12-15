@@ -6,9 +6,15 @@ import { cn } from './lib/utils';
 import { ApiTierMode, LeadGenResult, Lead, CompanyIntel } from './types';
 import { leadGenService, TargetInput } from './lib/gemini';
 import { persistenceService, supabase } from './lib/supabase';
+import Sidebar from './components/Sidebar';
 
 const OFFICE_ROUTE = '/ops-cahrpa';
+type SectionId = 'digitaloffice' | 'leadgen' | 'showops' | 'pricing' | 'agents' | 'superadmin';
 const DigitalOffice = React.lazy(() => import('./components/DigitalOffice'));
+const ShowOperations = React.lazy(() => import('./components/pages/ShowOperations'));
+const PricingRates = React.lazy(() => import('./components/pages/PricingRates'));
+const AgentsSkills = React.lazy(() => import('./components/pages/AgentsSkills'));
+const SuperAdmin = React.lazy(() => import('./components/pages/SuperAdmin'));
 
 function isOfficeRoute() {
   return window.location.pathname.replace(/\/+$/, '') === OFFICE_ROUTE;
@@ -1928,16 +1934,19 @@ const LeadFinder = () => {
 
 
 export default function App() {
-  const [isOfficeOpen, setIsOfficeOpen] = useState(isOfficeRoute);
+  const [activeSection, setActiveSection] = useState<SectionId>(isOfficeRoute() ? 'digitaloffice' : 'leadgen');
+  const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
-    const handlePopState = () => setIsOfficeOpen(isOfficeRoute());
+    const handlePopState = () => {
+      setActiveSection(isOfficeRoute() ? 'digitaloffice' : 'leadgen');
+    };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!event.ctrlKey || !event.shiftKey || event.key.toLowerCase() !== 'o' || event.repeat) return;
       event.preventDefault();
-      const shouldOpen = !isOfficeRoute();
-      window.history.pushState({}, '', shouldOpen ? OFFICE_ROUTE : '/');
-      setIsOfficeOpen(shouldOpen);
+      const isOffice = isOfficeRoute();
+      window.history.pushState({}, '', isOffice ? '/' : OFFICE_ROUTE);
+      setActiveSection(isOffice ? 'leadgen' : 'digitaloffice');
     };
 
     window.addEventListener('popstate', handlePopState);
@@ -1975,33 +1984,98 @@ export default function App() {
       </nav>
 
       {/* Primary Command Viewport */}
-      <main className="pt-28 pb-20 px-8 relative z-10 max-w-screen-2xl mx-auto min-h-screen">
-        <AnimatePresence mode="wait">
-          {!isOfficeOpen && (
-            <motion.div
-              key="leadv"
-              initial={{ opacity: 0, scale: 0.98 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 1.02 }}
-              transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-            >
-              <LeadFinder />
-            </motion.div>
+      <main className="pt-28 pb-20 relative z-10 min-h-screen">
+        <Sidebar
+          active={activeSection}
+          onSelect={setActiveSection}
+          collapsed={collapsed}
+          onToggleCollapse={() => setCollapsed(!collapsed)}
+        />
+        <div
+          className={cn(
+            'relative min-h-screen px-8 pt-20 pb-20 max-w-screen-2xl mx-auto transition-all duration-300',
+            collapsed ? 'ml-0' : 'ml-16',
           )}
-          {isOfficeOpen && (
-            <motion.div
-              key="officev"
-              initial={{ opacity: 0, scale: 0.98 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 1.02 }}
-              transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-            >
-              <React.Suspense fallback={<div className="flex justify-center py-20"><Activity className="h-8 w-8 animate-spin text-gold-400" /></div>}>
-                <DigitalOffice />
-              </React.Suspense>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        >
+          <AnimatePresence mode="wait">
+            {activeSection === 'digitaloffice' && (
+              <motion.div
+                key="officev"
+                initial={{ opacity: 0, scale: 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 1.02 }}
+                transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <React.Suspense fallback={<div className="flex justify-center py-20"><Activity className="h-8 w-8 animate-spin text-gold-400" /></div>}>
+                  <DigitalOffice />
+                </React.Suspense>
+              </motion.div>
+            )}
+            {activeSection === 'leadgen' && (
+              <motion.div
+                key="leadv"
+                initial={{ opacity: 0, scale: 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 1.02 }}
+                transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <LeadFinder />
+              </motion.div>
+            )}
+            {activeSection === 'showops' && (
+              <motion.div
+                key="showops"
+                initial={{ opacity: 0, scale: 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 1.02 }}
+                transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <React.Suspense fallback={<div className="flex justify-center py-20"><Activity className="h-8 w-8 animate-spin text-gold-400" /></div>}>
+                  <ShowOperations />
+                </React.Suspense>
+              </motion.div>
+            )}
+            {activeSection === 'pricing' && (
+              <motion.div
+                key="pricing"
+                initial={{ opacity: 0, scale: 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 1.02 }}
+                transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <React.Suspense fallback={<div className="flex justify-center py-20"><Activity className="h-8 w-8 animate-spin text-gold-400" /></div>}>
+                  <PricingRates />
+                </React.Suspense>
+              </motion.div>
+            )}
+            {activeSection === 'agents' && (
+              <motion.div
+                key="agents"
+                initial={{ opacity: 0, scale: 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 1.02 }}
+                transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <React.Suspense fallback={<div className="flex justify-center py-20"><Activity className="h-8 w-8 animate-spin text-gold-400" /></div>}>
+                  <AgentsSkills />
+                </React.Suspense>
+              </motion.div>
+            )}
+            {activeSection === 'superadmin' && (
+              <motion.div
+                key="superadmin"
+                initial={{ opacity: 0, scale: 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 1.02 }}
+                transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <React.Suspense fallback={<div className="flex justify-center py-20"><Activity className="h-8 w-8 animate-spin text-gold-400" /></div>}>
+                  <SuperAdmin />
+                </React.Suspense>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </main>
 
       {/* Bottom Status Ticker (Immersive Theme) */}
