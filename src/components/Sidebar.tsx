@@ -47,21 +47,21 @@ export default function Sidebar({ active, onSelect, collapsed, onToggleCollapse 
     <aside
       className={cn(
         'fixed inset-y-0 left-0 z-40 flex flex-col transition-all duration-300',
-        collapsed ? 'w-16' : 'w-64',
+        collapsed ? 'w-16' : 'w-72',
       )}
     >
-      <div className="flex items-center justify-between h-16 px-4 border-b border-white/5 bg-[#0a0800]/40 backdrop-blur">
-        <div className="flex items-center gap-2">
-          <div className="h-8 w-8 bg-gradient-to-br from-gold-400 to-amber-600 rounded flex items-center justify-center">
-            <Activity className="w-4 h-4 text-white" />
+      <div className="flex items-center justify-between h-20 px-6 border-b border-white/5 bg-[#0a0800]/40 backdrop-blur shrink-0">
+        <div className="flex items-center gap-3">
+          <div className="h-9 w-9 bg-gradient-to-br from-gold-400 to-amber-600 rounded-xl flex items-center justify-center shadow-[0_0_15px_rgba(212,175,55,0.3)]">
+            <Activity className="w-4.5 h-4.5 text-white" />
           </div>
           {!collapsed && (
-            <span className="text-xs font-bold text-white uppercase tracking-widest">QGStore</span>
+            <span className="text-xs font-bold text-white uppercase tracking-widest leading-none">QGStore</span>
           )}
         </div>
         <button
           onClick={onToggleCollapse}
-          className="p-1 text-slate-400 hover:text-white transition-colors"
+          className="p-2 text-slate-400 hover:text-white transition-colors rounded hover:bg-white/5 shrink-0"
           aria-label="Collapse sidebar"
         >
           {collapsed ? (
@@ -72,7 +72,7 @@ export default function Sidebar({ active, onSelect, collapsed, onToggleCollapse 
         </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1 min-w-0">
         {SECTIONS.map((section) => {
           const isActive = active === section.id;
           const Icon = section.icon;
@@ -81,16 +81,18 @@ export default function Sidebar({ active, onSelect, collapsed, onToggleCollapse 
               key={section.id}
               onClick={() => onSelect(section.id)}
               className={cn(
-                'flex items-center gap-3 px-3 py-2.5 rounded-lg text-[10px] font-mono font-bold uppercase tracking-tighter transition-all duration-200',
+                'flex items-center gap-3 px-4 py-3 rounded-xl text-[11px] font-mono font-bold uppercase tracking-tighter transition-all duration-200 min-w-0',
                 isActive
                   ? 'bg-gold-500/10 border border-gold-500/20 text-gold-400 shadow-[0_0_15px_rgba(212,175,55,0.15)]'
                   : 'text-slate-400 hover:bg-white/5 hover:text-white hover:border-white/10 border border-transparent',
               )}
             >
               <Icon className="w-4 h-4 shrink-0" />
-              {!collapsed && <span>{section.label}</span>}
+              {!collapsed && (
+                <span className="min-w-0 truncate">{section.label}</span>
+              )}
               {isActive && !collapsed && (
-                <span className="ml-auto w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                <span className="ml-auto shrink-0 w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]" />
               )}
             </button>
           );

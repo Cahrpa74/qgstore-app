@@ -2134,7 +2134,7 @@ export default function App() {
       {isOfficePath && officeAuthed && (
         <>
           {/* Primary Command Viewport */}
-          <main className="pt-28 pb-20 relative z-10 min-h-screen">
+          <main className="pt-28 pb-20 relative z-10 min-h-screen flex">
         <Sidebar
           active={activeSection}
           onSelect={setActiveSection}
@@ -2143,8 +2143,8 @@ export default function App() {
         />
         <div
           className={cn(
-            'relative min-h-screen px-8 pt-20 pb-20 max-w-screen-2xl mx-auto transition-all duration-300',
-            collapsed ? 'ml-0' : 'ml-16',
+            'flex-1 min-w-0 relative min-h-screen px-8 pt-20 pb-20 transition-all duration-300',
+            collapsed ? 'ml-16' : 'ml-72',
           )}
         >
           <AnimatePresence mode="wait">
