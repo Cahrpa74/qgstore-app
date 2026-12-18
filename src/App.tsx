@@ -10,6 +10,42 @@ import Sidebar from './components/Sidebar';
 
 const OFFICE_ROUTE = '/ops-cahrpa';
 type SectionId = 'digitaloffice' | 'leadgen' | 'showops' | 'pricing' | 'agents' | 'superadmin';
+
+const SECTION_IDS: SectionId[] = [
+  'digitaloffice',
+  'leadgen',
+  'showops',
+  'pricing',
+  'agents',
+  'superadmin',
+];
+
+// Backend sections (OFFICE_SECTIONS in server.ts) use snake_case; frontend uses compact ids.
+const BACKEND_SECTION_OF: Record<SectionId, string> = {
+  digitaloffice: 'digital_office',
+  leadgen: 'radar_leadgen',
+  showops: 'show_operations',
+  pricing: 'pricing_rates',
+  agents: 'agents_skills',
+  superadmin: 'super_admin',
+};
+
+const FRONTEND_SECTION_OF: Record<string, SectionId> = {
+  digital_office: 'digitaloffice',
+  radar_leadgen: 'leadgen',
+  show_operations: 'showops',
+  pricing_rates: 'pricing',
+  agents_skills: 'agents',
+  super_admin: 'superadmin',
+};
+
+const mapBackendToFrontendSections = (sections: unknown): SectionId[] => {
+  if (!Array.isArray(sections)) return [];
+  return sections
+    .filter((s): s is string => typeof s === 'string' && s in FRONTEND_SECTION_OF)
+    .map((s) => FRONTEND_SECTION_OF[s]);
+};
+
 const DigitalOffice = React.lazy(() => import('./components/DigitalOffice'));
 const ShowOperations = React.lazy(() => import('./components/pages/ShowOperations'));
 const PricingRates = React.lazy(() => import('./components/pages/PricingRates'));
@@ -1933,9 +1969,60 @@ const LeadFinder = () => {
 };
 
 
+const KEEP_ALIVE_FALLBACK = (
+  <div className="flex justify-center py-20">
+    <Activity className="h-8 w-8 animate-spin text-gold-400" />
+  </div>
+);
+
+interface SectionViewProps {
+  id: SectionId;
+  role?: string | null;
+  allowedSections: SectionId[];
+}
+
+const SectionView = ({ id, role, allowedSections }: SectionViewProps) => {
+  switch (id) {
+    case 'digitaloffice':
+      return (
+        <React.Suspense fallback={KEEP_ALIVE_FALLBACK}>
+          <DigitalOffice />
+        </React.Suspense>
+      );
+    case 'leadgen':
+      return <LeadFinder />;
+    case 'showops':
+      return (
+        <React.Suspense fallback={KEEP_ALIVE_FALLBACK}>
+          <ShowOperations />
+        </React.Suspense>
+      );
+    case 'pricing':
+      return (
+        <React.Suspense fallback={KEEP_ALIVE_FALLBACK}>
+          <PricingRates />
+        </React.Suspense>
+      );
+    case 'agents':
+      return (
+        <React.Suspense fallback={KEEP_ALIVE_FALLBACK}>
+          <AgentsSkills />
+        </React.Suspense>
+      );
+    case 'superadmin':
+      return (
+        <React.Suspense fallback={KEEP_ALIVE_FALLBACK}>
+          <SuperAdmin role={role} allowedSections={allowedSections} />
+        </React.Suspense>
+      );
+  }
+};
+
 export default function App() {
   const [officeAuthed, setOfficeAuthed] = useState(false);
   const [officeAuthChecked, setOfficeAuthChecked] = useState(false);
+  const [officeRole, setOfficeRole] = useState<string>('');
+  const [officeAllowedSections, setOfficeAllowedSections] = useState<SectionId[]>([]);
   const [officeLoginError, setOfficeLoginError] = useState('');
   const [officeLoginBusy, setOfficeLoginBusy] = useState(false);
   const [loginUsername, setLoginUsername] = useState('');
@@ -1954,7 +2041,11 @@ export default function App() {
         });
         if (!response.ok) throw new Error(`Unable to verify office session (${response.status})`);
         const payload = await response.json();
-        if (active) setOfficeAuthed(payload.authenticated === true);
+        if (active) {
+          setOfficeAuthed(payload.authenticated === true);
+          setOfficeRole(typeof payload.role === 'string' ? payload.role : '');
+          setOfficeAllowedSections(mapBackendToFrontendSections(payload.allowed_sections));
+        }
       } catch {
         if (active) setOfficeAuthed(false);
       } finally {
@@ -1966,6 +2057,13 @@ export default function App() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!officeAuthed || officeRole === 'super_admin') return;
+    if (!officeAllowedSections.includes(activeSection)) {
+      setActiveSection(officeAllowedSections[0] ?? 'digitaloffice');
+    }
+  }, [officeAuthed, officeRole, officeAllowedSections, activeSection]);
 
   const handleOfficeLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -1983,6 +2081,8 @@ export default function App() {
       if (!response.ok) throw new Error(payload.error || 'Unable to sign in.');
       if (payload.authenticated !== true) throw new Error('Invalid username or password.');
       setOfficeAuthed(true);
+      setOfficeRole(typeof payload.role === 'string' ? payload.role : '');
+      setOfficeAllowedSections(mapBackendToFrontendSections(payload.allowed_sections));
       setLoginUsername('');
       setLoginPassword('');
     } catch (error) {
@@ -2004,6 +2104,8 @@ export default function App() {
       // Ignore logout errors; local state is cleared regardless.
     }
     setOfficeAuthed(false);
+    setOfficeRole('');
+    setOfficeAllowedSections([]);
     setLoginUsername('');
     setLoginPassword('');
     setOfficeLoginError('');
@@ -2140,6 +2242,8 @@ export default function App() {
           onSelect={setActiveSection}
           collapsed={collapsed}
           onToggleCollapse={() => setCollapsed(!collapsed)}
+          role={officeRole}
+          allowedSections={officeAllowedSections}
         />
         <div
           className={cn(
@@ -2147,84 +2251,25 @@ export default function App() {
             collapsed ? 'ml-16' : 'ml-72',
           )}
         >
-          <AnimatePresence mode="wait">
-            {activeSection === 'digitaloffice' && (
-              <motion.div
-                key="officev"
-                initial={{ opacity: 0, scale: 0.98 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 1.02 }}
-                transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+          <div className="flex-1 min-h-screen w-full">
+            {/* Keep-Alive: every section stays mounted; inactive sections are hidden
+                with display: none instead of unmounting, so form/scroll state persists. */}
+            {SECTION_IDS.map((id) => (
+              <div
+                key={id}
+                className={cn(
+                  'w-full flex-1 min-w-0',
+                  activeSection === id ? '' : 'hidden',
+                )}
               >
-                <React.Suspense fallback={<div className="flex justify-center py-20"><Activity className="h-8 w-8 animate-spin text-gold-400" /></div>}>
-                  <DigitalOffice />
-                </React.Suspense>
-              </motion.div>
-            )}
-            {activeSection === 'leadgen' && (
-              <motion.div
-                key="leadv"
-                initial={{ opacity: 0, scale: 0.98 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 1.02 }}
-                transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-              >
-                <LeadFinder />
-              </motion.div>
-            )}
-            {activeSection === 'showops' && (
-              <motion.div
-                key="showops"
-                initial={{ opacity: 0, scale: 0.98 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 1.02 }}
-                transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-              >
-                <React.Suspense fallback={<div className="flex justify-center py-20"><Activity className="h-8 w-8 animate-spin text-gold-400" /></div>}>
-                  <ShowOperations />
-                </React.Suspense>
-              </motion.div>
-            )}
-            {activeSection === 'pricing' && (
-              <motion.div
-                key="pricing"
-                initial={{ opacity: 0, scale: 0.98 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 1.02 }}
-                transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-              >
-                <React.Suspense fallback={<div className="flex justify-center py-20"><Activity className="h-8 w-8 animate-spin text-gold-400" /></div>}>
-                  <PricingRates />
-                </React.Suspense>
-              </motion.div>
-            )}
-            {activeSection === 'agents' && (
-              <motion.div
-                key="agents"
-                initial={{ opacity: 0, scale: 0.98 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 1.02 }}
-                transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-              >
-                <React.Suspense fallback={<div className="flex justify-center py-20"><Activity className="h-8 w-8 animate-spin text-gold-400" /></div>}>
-                  <AgentsSkills />
-                </React.Suspense>
-              </motion.div>
-            )}
-            {activeSection === 'superadmin' && (
-              <motion.div
-                key="superadmin"
-                initial={{ opacity: 0, scale: 0.98 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 1.02 }}
-                transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-              >
-                <React.Suspense fallback={<div className="flex justify-center py-20"><Activity className="h-8 w-8 animate-spin text-gold-400" /></div>}>
-                  <SuperAdmin />
-                </React.Suspense>
-              </motion.div>
-            )}
-          </AnimatePresence>
+                <SectionView
+                  id={id}
+                  role={officeRole}
+                  allowedSections={officeAllowedSections}
+                />
+              </div>
+            ))}
+          </div>
         </div>
           </main>
         </>

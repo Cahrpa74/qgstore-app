@@ -1,7 +1,7 @@
 import { config as dotenvConfig } from 'dotenv';
 import express, { type RequestHandler } from 'express';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual, scryptSync, randomBytes } from 'node:crypto';
 import {
   decodeRawTextForEmails,
   sanitizeAndFilterEmail,
@@ -51,6 +51,53 @@ const officeConfig = {
   sessionSecret: process.env.OFFICE_SESSION_SECRET || (isProduction ? '' : 'local-office-session-secret-dev-only-not-for-production-2026'),
 };
 
+const OFFICE_SUBDOMAIN_MAP: Record<string, string> = {
+  office: 'digital_office',
+  radar: 'radar_leadgen',
+  ops: 'show_operations',
+  pricing: 'pricing_rates',
+  agents: 'agents_skills',
+  admin: 'super_admin',
+};
+
+const OFFICE_SECTIONS = [
+  'digital_office',
+  'radar_leadgen',
+  'show_operations',
+  'pricing_rates',
+  'agents_skills',
+  'super_admin',
+];
+
+function getHostSubdomain(hostname: string): string | null {
+  const parts = (hostname || '').split('.');
+  if (parts.length < 3) return null;
+  const registeredDomain = parts.slice(-2).join('.');
+  if (registeredDomain !== 'qgstore.shop') return null;
+  return parts[0] || null;
+}
+
+function getOfficeDatabaseForHost(hostname: string): string | null {
+  const subdomain = getHostSubdomain(hostname);
+  if (!subdomain) return null;
+  return OFFICE_SUBDOMAIN_MAP[subdomain] || null;
+}
+
+function isQgstoreHost(hostname: string): boolean {
+  const host = (hostname || '').toLowerCase();
+  return host === 'qgstore.shop' || host.endsWith('.qgstore.shop');
+}
+
+function sectionsForUser(role: string, permissions: unknown): string[] {
+  if (role === 'super_admin') return [...OFFICE_SECTIONS];
+  const perms = permissions && typeof permissions === 'object' ? (permissions as Record<string, unknown>) : {};
+  const allowed = perms.allowed_sections;
+  if (Array.isArray(allowed)) {
+    return allowed.filter((s): s is string => typeof s === 'string' && OFFICE_SECTIONS.includes(s));
+  }
+  return [];
+}
+
 const quickEnrichConfig = {
   apiKey: process.env.QUICK_ENRICH_API_KEY || '',
   baseUrl: process.env.QUICK_ENRICH_BASE_URL || 'https://app.quickenrich.io',
@@ -60,7 +107,10 @@ const quickEnrichConfig = {
 };
 
 interface OfficeSessionPayload {
-  sub: 'office-admin';
+  sub: 'office-admin' | 'team-member';
+  userId?: string;
+  role: string;
+  allowed_sections: string[];
   iat: number;
   exp: number;
 }
@@ -81,15 +131,19 @@ function secretsMatch(candidate: string, expected: string) {
     timingSafeEqual(candidateBuffer, expectedBuffer);
 }
 
-function createOfficeSessionToken() {
+function createOfficeSessionToken(role: string, userId?: string, allowed_sections: string[] = []) {
   const issuedAt = Math.floor(Date.now() / 1000);
-  const payload = Buffer.from(JSON.stringify({
-    sub: 'office-admin',
+  const payload: OfficeSessionPayload = {
+    sub: userId ? 'team-member' : 'office-admin',
+    userId,
+    role,
+    allowed_sections,
     iat: issuedAt,
     exp: issuedAt + OFFICE_SESSION_TTL_SECONDS,
-  } satisfies OfficeSessionPayload)).toString('base64url');
-  const signature = createHmac('sha256', officeConfig.sessionSecret).update(payload).digest('base64url');
-  return `${payload}.${signature}`;
+  };
+  const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const signature = createHmac('sha256', officeConfig.sessionSecret).update(encoded).digest('base64url');
+  return `${encoded}.${signature}`;
 }
 
 function getCookieValue(cookieHeader: string | undefined, cookieName: string) {
@@ -102,11 +156,11 @@ function getCookieValue(cookieHeader: string | undefined, cookieName: string) {
   return '';
 }
 
-function hasValidOfficeSession(cookieHeader: string | undefined) {
-  if (!officeConfig.sessionSecret) return false;
+function parseOfficeSession(cookieHeader: string | undefined): OfficeSessionPayload | null {
+  if (!officeConfig.sessionSecret) return null;
   const token = getCookieValue(cookieHeader, OFFICE_SESSION_COOKIE);
   const separator = token.lastIndexOf('.');
-  if (separator <= 0 || separator === token.length - 1) return false;
+  if (separator <= 0 || separator === token.length - 1) return null;
 
   const encodedPayload = token.slice(0, separator);
   const suppliedSignature = Buffer.from(token.slice(separator + 1), 'base64url');
@@ -114,20 +168,33 @@ function hasValidOfficeSession(cookieHeader: string | undefined) {
   if (
     suppliedSignature.length !== expectedSignature.length ||
     !timingSafeEqual(suppliedSignature, expectedSignature)
-  ) return false;
+  ) return null;
 
   try {
     const payload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as Partial<OfficeSessionPayload>;
     const now = Math.floor(Date.now() / 1000);
-    return payload.sub === 'office-admin' &&
-      typeof payload.iat === 'number' &&
-      payload.iat <= now + 30 &&
-      typeof payload.exp === 'number' &&
-      payload.exp > now &&
-      payload.exp - payload.iat <= OFFICE_SESSION_TTL_SECONDS;
+    if (payload.sub !== 'office-admin' && payload.sub !== 'team-member') return null;
+    if (typeof payload.role !== 'string') return null;
+    if (typeof payload.iat !== 'number' || payload.iat > now + 30) return null;
+    if (typeof payload.exp !== 'number' || payload.exp <= now) return null;
+    if (payload.exp - payload.iat > OFFICE_SESSION_TTL_SECONDS) return null;
+    return {
+      sub: payload.sub,
+      userId: typeof payload.userId === 'string' ? payload.userId : undefined,
+      role: payload.role,
+      allowed_sections: Array.isArray(payload.allowed_sections)
+        ? payload.allowed_sections.filter((s): s is string => typeof s === 'string')
+        : [],
+      iat: payload.iat,
+      exp: payload.exp,
+    } as OfficeSessionPayload;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function hasValidOfficeSession(cookieHeader: string | undefined): boolean {
+  return parseOfficeSession(cookieHeader) !== null;
 }
 
 function hasOfficeAccess(cookieHeader: string | undefined, apiKeyHeader: string | undefined) {
@@ -3965,7 +4032,7 @@ async function startServer() {
   initDatabase();
   initSupabase();
 
-  app.post('/api/office/login', (req, res) => {
+  app.post('/api/office/login', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     if (!isOfficeAuthConfigured()) {
       return res.status(503).json({ error: 'Office authentication is not configured securely on the server.' });
@@ -3977,19 +4044,43 @@ async function startServer() {
       return res.status(401).json({ error: 'Invalid username or password.' });
     }
 
-    const usernameMatches = secretsMatch(username, officeConfig.username);
-    const passwordMatches = secretsMatch(password, officeConfig.password);
-    if (!usernameMatches || !passwordMatches) {
-      return res.status(401).json({ error: 'Invalid username or password.' });
+    // Root office admin (OFFICE_USERNAME/OFFICE_PASSWORD) -> super_admin.
+    if (
+      secretsMatch(username, officeConfig.username) &&
+      secretsMatch(password, officeConfig.password)
+    ) {
+      const sessionToken = createOfficeSessionToken('super_admin', undefined, [...OFFICE_SECTIONS]);
+      setOfficeSessionCookie(res, req, sessionToken);
+      return res.json({ authenticated: true, role: 'super_admin', allowed_sections: [...OFFICE_SECTIONS] });
     }
 
-    const secureCookie = isProduction ? '; Secure' : '';
-    const sessionToken = createOfficeSessionToken();
-    res.setHeader(
-      'Set-Cookie',
-      `${OFFICE_SESSION_COOKIE}=${sessionToken}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${OFFICE_SESSION_TTL_SECONDS}${secureCookie}`,
-    );
-    return res.json({ authenticated: true });
+    // Active team user via Supabase with salted scryptSync password hash.
+    if (officeSupabase) {
+      const { data: teamUser, error } = await officeSupabase
+        .from('team_users')
+        .select('id, email, role, permissions, is_active, password_hash')
+        .eq('email', username.toLowerCase())
+        .maybeSingle();
+      if (!error && teamUser && teamUser.is_active && teamUser.password_hash) {
+        const [salt, hash] = String(teamUser.password_hash).split('.');
+        if (salt && hash) {
+          try {
+            const derived = scryptSync(password, Buffer.from(salt, 'base64'), 64).toString('base64');
+            if (derived === hash) {
+              const role = teamUser.role || 'member';
+              const allowed_sections = sectionsForUser(role, teamUser.permissions);
+              const sessionToken = createOfficeSessionToken(role, teamUser.id, allowed_sections);
+              setOfficeSessionCookie(res, req, sessionToken);
+              return res.json({ authenticated: true, role, allowed_sections, userId: teamUser.id });
+            }
+          } catch {
+            // Invalid hash format or scrypt failure: fall through to 401.
+          }
+        }
+      }
+    }
+
+    return res.status(401).json({ error: 'Invalid username or password.' });
   });
 
   app.post('/api/office/logout', (_req, res) => {
@@ -4004,8 +4095,26 @@ async function startServer() {
 
   app.get('/api/office/me', (req, res) => {
     res.set('Cache-Control', 'no-store');
-    return res.json({ authenticated: isOfficeAuthConfigured() && hasValidOfficeSession(req.headers.cookie) });
+    const session = parseOfficeSession(req.headers.cookie);
+    if (!session) {
+      return res.json({ authenticated: false });
+    }
+    return res.json({
+      authenticated: true,
+      role: session.role,
+      userId: session.userId,
+      allowed_sections: session.allowed_sections,
+    });
   });
+
+  function setOfficeSessionCookie(res: express.Response, req: express.Request, sessionToken: string) {
+    const secure = isProduction ? '; SameSite=Lax; Secure' : '';
+    let attrs = `Path=/; HttpOnly; Max-Age=${OFFICE_SESSION_TTL_SECONDS}${secure}`;
+    if (isProduction && isQgstoreHost(req.hostname)) {
+      attrs += '; Domain=.qgstore.shop';
+    }
+    res.setHeader('Set-Cookie', `${OFFICE_SESSION_COOKIE}=${sessionToken}; ${attrs}`);
+  }
 
   const requireOfficeAccess: RequestHandler = (req, res, next) => {
     if (!hasOfficeAccess(req.headers.cookie, req.get('x-office-key'))) {
@@ -4013,6 +4122,109 @@ async function startServer() {
     }
     return next();
   };
+
+  function requireSuperAdmin(req: express.Request, res: express.Response): OfficeSessionPayload | null {
+    const session = parseOfficeSession(req.headers.cookie);
+    if (!session || session.role !== 'super_admin') {
+      res.status(403).json({ error: 'Forbidden: super_admin access required.' });
+      return null;
+    }
+    return session;
+  }
+
+  app.get('/api/admin/users', requireOfficeAccess, async (req, res) => {
+    if (!requireSuperAdmin(req, res)) return;
+    if (!officeSupabase) {
+      return res.status(503).json({ error: 'Server-side Supabase service role key is required.' });
+    }
+    const { data, error } = await officeSupabase
+      .from('team_users')
+      .select('id, email, name, role, permissions, is_active, created_at, updated_at')
+      .order('created_at', { ascending: false });
+    if (error) {
+      return res.status(500).json({ error: 'Unable to fetch users.', details: error.message });
+    }
+    return res.json({ users: data });
+  });
+
+  app.post('/api/admin/users', requireOfficeAccess, async (req, res) => {
+    if (!requireSuperAdmin(req, res)) return;
+    if (!officeSupabase) {
+      return res.status(503).json({ error: 'Server-side Supabase service role key is required.' });
+    }
+    const { email, name, role, permissions, password } = req.body ?? {};
+    if (typeof email !== 'string' || !email.includes('@') || typeof name !== 'string' || name.length < 1) {
+      return res.status(400).json({ error: 'Provide a valid email and name.' });
+    }
+    const validRole = role === 'super_admin' || role === 'member' ? role : 'member';
+    let passwordHash: string | undefined;
+    if (typeof password === 'string' && password.length >= 8) {
+      const salt = randomBytes(16).toString('base64');
+      const derived = scryptSync(password, Buffer.from(salt, 'base64'), 64).toString('base64');
+      passwordHash = `${salt}.${derived}`;
+    }
+    const { data, error } = await officeSupabase
+      .from('team_users')
+      .insert({
+        email: email.toLowerCase().trim(),
+        name: name.trim(),
+        role: validRole,
+        permissions: permissions ?? {},
+        is_active: true,
+        password_hash: passwordHash,
+      })
+      .select('id, email, name, role, permissions, is_active, created_at, updated_at')
+      .single();
+    if (error) {
+      return res.status(500).json({ error: 'Unable to create user.', details: error.message });
+    }
+    return res.status(201).json({ user: data });
+  });
+
+  app.patch('/api/admin/users/:id', requireOfficeAccess, async (req, res) => {
+    if (!requireSuperAdmin(req, res)) return;
+    if (!officeSupabase) {
+      return res.status(503).json({ error: 'Server-side Supabase service role key is required.' });
+    }
+    const userId = req.params.id;
+    const { name, role, permissions, is_active, password } = req.body ?? {};
+    const updates: Record<string, unknown> = {};
+    if (typeof name === 'string') updates.name = name.trim();
+    if (role === 'super_admin' || role === 'member') updates.role = role;
+    if (permissions !== undefined) updates.permissions = permissions;
+    if (typeof is_active === 'boolean') updates.is_active = is_active;
+    if (typeof password === 'string' && password.length >= 8) {
+      const salt = randomBytes(16).toString('base64');
+      const derived = scryptSync(password, Buffer.from(salt, 'base64'), 64).toString('base64');
+      updates.password_hash = `${salt}.${derived}`;
+    }
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ error: 'No updatable fields provided.' });
+    }
+    const { data, error } = await officeSupabase
+      .from('team_users')
+      .update(updates)
+      .eq('id', userId)
+      .select('id, email, name, role, permissions, is_active, updated_at')
+      .single();
+    if (error) {
+      return res.status(500).json({ error: 'Unable to update user.', details: error.message });
+    }
+    if (!data) return res.status(404).json({ error: 'User not found.' });
+    return res.json({ user: data });
+  });
+
+  app.delete('/api/admin/users/:id', requireOfficeAccess, async (req, res) => {
+    if (!requireSuperAdmin(req, res)) return;
+    if (!officeSupabase) {
+      return res.status(503).json({ error: 'Server-side Supabase service role key is required.' });
+    }
+    const { error } = await officeSupabase.from('team_users').delete().eq('id', req.params.id);
+    if (error) {
+      return res.status(500).json({ error: 'Unable to delete user.', details: error.message });
+    }
+    return res.status(204).end();
+  });
 
   app.post('/api/office/agent-chat', requireOfficeAccess, async (req, res) => {
     res.set('Cache-Control', 'no-store');

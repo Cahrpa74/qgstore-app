@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   LayoutDashboard,
   Radar,
@@ -40,13 +40,27 @@ interface SidebarProps {
   onSelect: (id: SectionId) => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
+  role?: string | null;
+  allowedSections: SectionId[];
 }
 
-export default function Sidebar({ active, onSelect, collapsed, onToggleCollapse }: SidebarProps) {
+export default function Sidebar({
+  active,
+  onSelect,
+  collapsed,
+  onToggleCollapse,
+  role,
+  allowedSections,
+}: SidebarProps) {
+  const visibleSections = useMemo(() => {
+    if (role === 'super_admin') return SECTIONS;
+    return SECTIONS.filter((section) => allowedSections.includes(section.id));
+  }, [role, allowedSections]);
+
   return (
     <aside
       className={cn(
-        'fixed inset-y-0 left-0 z-40 flex flex-col transition-all duration-300',
+        'fixed inset-y-0 left-0 z-40 flex flex-col transition-all duration-300 shrink-0',
         collapsed ? 'w-16' : 'w-72',
       )}
     >
@@ -73,7 +87,7 @@ export default function Sidebar({ active, onSelect, collapsed, onToggleCollapse 
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1 min-w-0">
-        {SECTIONS.map((section) => {
+        {visibleSections.map((section) => {
           const isActive = active === section.id;
           const Icon = section.icon;
           return (
@@ -97,6 +111,11 @@ export default function Sidebar({ active, onSelect, collapsed, onToggleCollapse 
             </button>
           );
         })}
+        {role !== 'super_admin' && visibleSections.length === 0 && (
+          <div className="px-4 py-3 text-[10px] text-slate-500 font-mono uppercase tracking-widest">
+            No sections assigned
+          </div>
+        )}
       </nav>
     </aside>
   );

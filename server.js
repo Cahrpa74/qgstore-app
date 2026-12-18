@@ -1,8 +1,15 @@
+var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
+  get: (a, b) => (typeof require !== "undefined" ? require : a)[b]
+}) : x)(function(x) {
+  if (typeof require !== "undefined") return require.apply(this, arguments);
+  throw Error('Dynamic require of "' + x + '" is not supported');
+});
+
 // server.ts
 import { config as dotenvConfig } from "dotenv";
 import express from "express";
 import { createClient } from "@supabase/supabase-js";
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual, scryptSync, randomBytes } from "node:crypto";
 
 // src/utils/emailPipeline.ts
 var ITALIAN_PEC_DOMAINS = [
@@ -52,6 +59,260 @@ function isGenericRoleEmail(email) {
   const [localPart = ""] = email.trim().toLowerCase().split("@");
   return GENERIC_ROLE_REGEX.test(localPart);
 }
+
+// server/leadVerifyPipeline.ts
+function isValidEmailSyntax(email) {
+  const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+  return emailRegex.test(email);
+}
+var disposableDomains = /* @__PURE__ */ new Set([
+  "mailinator.com",
+  "guerrillamail.com",
+  "tempmail.com",
+  "10minutemail.com",
+  "throwaway.email",
+  "getnada.com",
+  "sharklasers.com",
+  "fakemailgenerator.com"
+]);
+async function hasValidMXRecord(domain) {
+  return new Promise((resolve) => {
+    try {
+      const dns = __require("dns");
+      dns.resolveMx(domain, (err, addresses) => {
+        if (err || !addresses || addresses.length === 0) {
+          resolve(false);
+        } else {
+          resolve(true);
+        }
+      });
+    } catch {
+      resolve(false);
+    }
+  });
+}
+function isDisposableDomain(domain) {
+  const lowerDomain = domain.toLowerCase();
+  return disposableDomains.has(lowerDomain);
+}
+function isDecisionMakerRole(name, email) {
+  const lowerName = (name || "").toLowerCase();
+  const lowerEmail = email.toLowerCase();
+  const rolePatterns = [
+    /^info@/,
+    /^admin@/,
+    /^support@/,
+    /^sales@/,
+    /^hr@/,
+    /^contact@/,
+    /^webmaster@/,
+    /^postmaster@/
+  ];
+  for (const pattern of rolePatterns) {
+    if (pattern.test(lowerEmail)) return false;
+  }
+  return true;
+}
+var rateLimiter = {
+  lastCall: 0,
+  async wait() {
+    const now = Date.now();
+    const minInterval = 100;
+    if (now - this.lastCall < minInterval) {
+      await new Promise((resolve) => setTimeout(resolve, minInterval - (now - this.lastCall)));
+    }
+    this.lastCall = Date.now();
+  }
+};
+async function runFreeValidation(email, name) {
+  const syntaxValid = isValidEmailSyntax(email);
+  const domain = email.split("@")[1] || "";
+  let hasMX = false;
+  let isDispos = false;
+  let isRole = false;
+  if (syntaxValid && domain) {
+    hasMX = await hasValidMXRecord(domain);
+    isDispos = isDisposableDomain(domain);
+    isRole = !isDecisionMakerRole(name || "", email);
+  }
+  const passFreeCheck = syntaxValid && hasMX && !isDispos && isRole;
+  return {
+    syntaxValid,
+    hasMX,
+    isDisposable: isDispos,
+    isRoleEmail: isRole,
+    passFreeCheck
+  };
+}
+async function enrichVerifyLead(email, name, company, linkedinUrl) {
+  const freeCheck = await runFreeValidation(email, name);
+  if (!freeCheck.passFreeCheck) {
+    return {
+      email,
+      email_type: "invalid",
+      verification_stage: "UNVERIFIED",
+      risk_score: 100,
+      enrichment_data: { free_validation: freeCheck }
+    };
+  }
+  let enrichData;
+  try {
+    if (linkedinUrl || company) {
+      enrichData = await quickEnrich.searchPerson({
+        first_name: name ? name.split(" ")[0] || "" : "",
+        last_name: name ? name.split(" ").slice(1).join(" ") || "" : "",
+        company,
+        linkedin_url: linkedinUrl
+      });
+    } else {
+      enrichData = await quickEnrich.searchPerson({
+        first_name: name ? name.split(" ")[0] || "" : "",
+        last_name: name ? name.split(" ").slice(1).join(" ") || "" : ""
+      });
+    }
+  } catch (error) {
+    console.error(`QuickEnrich search failed for ${email}:`, error);
+    return {
+      email,
+      email_type: "invalid",
+      verification_stage: "UNVERIFIED",
+      risk_score: 50,
+      enrichment_data: { error: error.message, free_validation: freeCheck }
+    };
+  }
+  const verificationStatus = enrichData?.status || enrichData?.verification_status;
+  let emailType;
+  let verificationStage;
+  let riskScore = 0;
+  if (verificationStatus === "verified_valid") {
+    emailType = "verified_valid";
+    verificationStage = "SITE_AND_LINKEDIN_VERIFIED";
+    riskScore = enrichData?.risk_score || 0;
+  } else if (verificationStatus === "verified_risky" || verificationStatus === "risky") {
+    emailType = "verified_risky";
+    verificationStage = "SITE_VERIFIED_ROLES_MISSING";
+    riskScore = enrichData?.risk_score || 30;
+  } else if (verificationStatus === "invalid") {
+    emailType = "invalid";
+    verificationStage = "UNVERIFIED";
+    riskScore = 100;
+  } else {
+    emailType = freeCheck.passFreeCheck ? "verified_valid" : "invalid";
+    verificationStage = freeCheck.passFreeCheck ? "SITE_AND_LINKEDIN_VERIFIED" : "UNVERIFIED";
+    riskScore = freeCheck.passFreeCheck ? 10 : 80;
+  }
+  return {
+    email,
+    email_type: emailType,
+    verification_stage: verificationStage,
+    risk_score: riskScore,
+    enrichment_data: { ...enrichData, free_validation: freeCheck },
+    quick_enrich_id: enrichData?.id || enrichData?.lead_id
+  };
+}
+async function batchEnrichVerify(emails, names, companies, linkedinUrls) {
+  const results = [];
+  const batchSize = 5;
+  for (let i = 0; i < emails.length; i += batchSize) {
+    const batchEmails = emails.slice(i, i + batchSize);
+    const batchNames = names ? names.slice(i, i + batchSize) : Array(batchEmails.length).fill(void 0);
+    const batchCompanies = companies ? companies.slice(i, i + batchSize) : Array(batchEmails.length).fill(void 0);
+    const batchLinkedin = linkedinUrls ? linkedinUrls.slice(i, i + batchSize) : Array(batchEmails.length).fill(void 0);
+    for (let j = 0; j < batchEmails.length; j++) {
+      const result = await enrichVerifyLead(
+        batchEmails[j],
+        batchNames[j],
+        batchCompanies[j],
+        batchLinkedin[j]
+      );
+      results.push(result);
+    }
+  }
+  return results;
+}
+var QuickEnrichClient = class {
+  constructor(config) {
+    this.config = config;
+  }
+  async api(endpoint, options = { method: "GET", headers: {} }) {
+    await rateLimiter.wait();
+    const url = new URL(endpoint, this.config.baseUrl).href;
+    const headers = {
+      "Authorization": `Bearer ${this.config.apiKey}`,
+      "Content-Type": "application/json",
+      ...options.headers
+    };
+    const body = options.body ? { body: options.body } : {};
+    const response = await fetch(url, {
+      method: options.method,
+      headers,
+      ...body
+    });
+    if (!response.ok) {
+      const errorBody = await response.text();
+      throw new Error(`QuickEnrich API error ${response.status}: ${errorBody}`);
+    }
+    return await response.json();
+  }
+  // Single person/company/LinkedIn enrichment
+  async searchPerson(options) {
+    return this.api("/api/employees/search", {
+      method: "GET",
+      headers: {
+        "Authorization": `Bearer ${this.config.apiKey}`
+      },
+      body: JSON.stringify(options)
+    });
+  }
+  // Bulk enrichment + verification with include_risky: false
+  async bulkFindVerify(emails, options = { include_risky: false }) {
+    return this.api("/api/employees/bulk-find-verify", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${this.config.apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        emails,
+        include_risky: options.include_risky
+      })
+    });
+  }
+  // Poll for bulk job status
+  async pollJobStatus(jobId, maxRetries = 30) {
+    let retries = 0;
+    let results = [];
+    while (retries < maxRetries) {
+      await rateLimiter.wait();
+      const data = await this.api(
+        `/api/employees/bulk-find-verify?job_id=${jobId}`,
+        {
+          method: "GET",
+          headers: {
+            "Authorization": `Bearer ${this.config.apiKey}`
+          }
+        }
+      );
+      if (data.status === "completed" && data.results) {
+        results = data.results;
+        break;
+      } else if (data.status === "failed") {
+        throw new Error(`Bulk job ${jobId} failed`);
+      }
+      retries++;
+      await new Promise((resolve) => setTimeout(resolve, 2e3));
+    }
+    if (retries >= maxRetries) {
+      throw new Error(`Bulk job ${jobId} timed out after ${maxRetries} polls`);
+    }
+    return results;
+  }
+};
+var quickEnrichConfig = {
+  apiKey: "",
+  baseUrl: "https://app.quickenrich.io"
+};
+var quickEnrich = new QuickEnrichClient(quickEnrichConfig);
 
 // server.ts
 import path from "node:path";
@@ -701,6 +962,34 @@ var officeConfig = {
   apiKey: process.env.OFFICE_API_KEY?.trim() || (isProduction ? "" : "local-office-hook-key-dev-only-not-for-production"),
   sessionSecret: process.env.OFFICE_SESSION_SECRET || (isProduction ? "" : "local-office-session-secret-dev-only-not-for-production-2026")
 };
+var OFFICE_SECTIONS = [
+  "digital_office",
+  "radar_leadgen",
+  "show_operations",
+  "pricing_rates",
+  "agents_skills",
+  "super_admin"
+];
+function isQgstoreHost(hostname) {
+  const host = (hostname || "").toLowerCase();
+  return host === "qgstore.shop" || host.endsWith(".qgstore.shop");
+}
+function sectionsForUser(role, permissions) {
+  if (role === "super_admin") return [...OFFICE_SECTIONS];
+  const perms = permissions && typeof permissions === "object" ? permissions : {};
+  const allowed = perms.allowed_sections;
+  if (Array.isArray(allowed)) {
+    return allowed.filter((s) => typeof s === "string" && OFFICE_SECTIONS.includes(s));
+  }
+  return [];
+}
+var quickEnrichConfig2 = {
+  apiKey: process.env.QUICK_ENRICH_API_KEY || "",
+  baseUrl: process.env.QUICK_ENRICH_BASE_URL || "https://app.quickenrich.io",
+  snovClientId: process.env.SNOV_CLIENT_ID || "",
+  snovClientSecret: process.env.SNOV_CLIENT_SECRET || "",
+  apolloApiKey: process.env.APOLLO_API_KEY || ""
+};
 function isOfficeAuthConfigured() {
   return Boolean(
     officeConfig.username && officeConfig.password.length >= 16 && officeConfig.apiKey.length >= 32 && officeConfig.sessionSecret.length >= 32
@@ -711,15 +1000,19 @@ function secretsMatch(candidate, expected) {
   const expectedBuffer = Buffer.from(expected);
   return candidateBuffer.length === expectedBuffer.length && timingSafeEqual(candidateBuffer, expectedBuffer);
 }
-function createOfficeSessionToken() {
+function createOfficeSessionToken(role, userId, allowed_sections = []) {
   const issuedAt = Math.floor(Date.now() / 1e3);
-  const payload = Buffer.from(JSON.stringify({
-    sub: "office-admin",
+  const payload = {
+    sub: userId ? "team-member" : "office-admin",
+    userId,
+    role,
+    allowed_sections,
     iat: issuedAt,
     exp: issuedAt + OFFICE_SESSION_TTL_SECONDS
-  })).toString("base64url");
-  const signature = createHmac("sha256", officeConfig.sessionSecret).update(payload).digest("base64url");
-  return `${payload}.${signature}`;
+  };
+  const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const signature = createHmac("sha256", officeConfig.sessionSecret).update(encoded).digest("base64url");
+  return `${encoded}.${signature}`;
 }
 function getCookieValue(cookieHeader, cookieName) {
   if (!cookieHeader) return "";
@@ -730,22 +1023,37 @@ function getCookieValue(cookieHeader, cookieName) {
   }
   return "";
 }
-function hasValidOfficeSession(cookieHeader) {
-  if (!officeConfig.sessionSecret) return false;
+function parseOfficeSession(cookieHeader) {
+  if (!officeConfig.sessionSecret) return null;
   const token = getCookieValue(cookieHeader, OFFICE_SESSION_COOKIE);
   const separator = token.lastIndexOf(".");
-  if (separator <= 0 || separator === token.length - 1) return false;
+  if (separator <= 0 || separator === token.length - 1) return null;
   const encodedPayload = token.slice(0, separator);
   const suppliedSignature = Buffer.from(token.slice(separator + 1), "base64url");
   const expectedSignature = createHmac("sha256", officeConfig.sessionSecret).update(encodedPayload).digest();
-  if (suppliedSignature.length !== expectedSignature.length || !timingSafeEqual(suppliedSignature, expectedSignature)) return false;
+  if (suppliedSignature.length !== expectedSignature.length || !timingSafeEqual(suppliedSignature, expectedSignature)) return null;
   try {
     const payload = JSON.parse(Buffer.from(encodedPayload, "base64url").toString("utf8"));
     const now = Math.floor(Date.now() / 1e3);
-    return payload.sub === "office-admin" && typeof payload.iat === "number" && payload.iat <= now + 30 && typeof payload.exp === "number" && payload.exp > now && payload.exp - payload.iat <= OFFICE_SESSION_TTL_SECONDS;
+    if (payload.sub !== "office-admin" && payload.sub !== "team-member") return null;
+    if (typeof payload.role !== "string") return null;
+    if (typeof payload.iat !== "number" || payload.iat > now + 30) return null;
+    if (typeof payload.exp !== "number" || payload.exp <= now) return null;
+    if (payload.exp - payload.iat > OFFICE_SESSION_TTL_SECONDS) return null;
+    return {
+      sub: payload.sub,
+      userId: typeof payload.userId === "string" ? payload.userId : void 0,
+      role: payload.role,
+      allowed_sections: Array.isArray(payload.allowed_sections) ? payload.allowed_sections.filter((s) => typeof s === "string") : [],
+      iat: payload.iat,
+      exp: payload.exp
+    };
   } catch {
-    return false;
+    return null;
   }
+}
+function hasValidOfficeSession(cookieHeader) {
+  return parseOfficeSession(cookieHeader) !== null;
 }
 function hasOfficeAccess(cookieHeader, apiKeyHeader) {
   if (!isOfficeAuthConfigured()) return false;
@@ -773,6 +1081,10 @@ var OFFICE_CHAT_PROFILES = {
   "AI Architect & Scout": {
     role: "AI ecosystem architect and scout",
     guidance: "Focus on practical AI tools and agent workflow improvements; propose changes to other agent profiles for approval before editing them."
+  },
+  "LeadGen & Verify": {
+    role: "lead generation and email verification specialist",
+    guidance: "Focus on QuickEnrich API integration, strict email verification, and protecting sender domain reputation. Only verified_valid contacts are marked ready for Mailshake campaigns. invalid and risky are quarantined."
   },
   "Locator": {
     role: "24/7 show intake and Pricing handoff specialist",
@@ -3634,7 +3946,7 @@ async function startServer() {
   app.use(express.json({ limit: "1mb" }));
   initDatabase();
   initSupabase();
-  app.post("/api/office/login", (req, res) => {
+  app.post("/api/office/login", async (req, res) => {
     res.set("Cache-Control", "no-store");
     if (!isOfficeAuthConfigured()) {
       return res.status(503).json({ error: "Office authentication is not configured securely on the server." });
@@ -3644,18 +3956,31 @@ async function startServer() {
     if (username.length > 128 || password.length > 1024) {
       return res.status(401).json({ error: "Invalid username or password." });
     }
-    const usernameMatches = secretsMatch(username, officeConfig.username);
-    const passwordMatches = secretsMatch(password, officeConfig.password);
-    if (!usernameMatches || !passwordMatches) {
-      return res.status(401).json({ error: "Invalid username or password." });
+    if (secretsMatch(username, officeConfig.username) && secretsMatch(password, officeConfig.password)) {
+      const sessionToken = createOfficeSessionToken("super_admin", void 0, [...OFFICE_SECTIONS]);
+      setOfficeSessionCookie(res, req, sessionToken);
+      return res.json({ authenticated: true, role: "super_admin", allowed_sections: [...OFFICE_SECTIONS] });
     }
-    const secureCookie = isProduction ? "; Secure" : "";
-    const sessionToken = createOfficeSessionToken();
-    res.setHeader(
-      "Set-Cookie",
-      `${OFFICE_SESSION_COOKIE}=${sessionToken}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${OFFICE_SESSION_TTL_SECONDS}${secureCookie}`
-    );
-    return res.json({ authenticated: true });
+    if (officeSupabase) {
+      const { data: teamUser, error } = await officeSupabase.from("team_users").select("id, email, role, permissions, is_active, password_hash").eq("email", username.toLowerCase()).maybeSingle();
+      if (!error && teamUser && teamUser.is_active && teamUser.password_hash) {
+        const [salt, hash] = String(teamUser.password_hash).split(".");
+        if (salt && hash) {
+          try {
+            const derived = scryptSync(password, Buffer.from(salt, "base64"), 64).toString("base64");
+            if (derived === hash) {
+              const role = teamUser.role || "member";
+              const allowed_sections = sectionsForUser(role, teamUser.permissions);
+              const sessionToken = createOfficeSessionToken(role, teamUser.id, allowed_sections);
+              setOfficeSessionCookie(res, req, sessionToken);
+              return res.json({ authenticated: true, role, allowed_sections, userId: teamUser.id });
+            }
+          } catch {
+          }
+        }
+      }
+    }
+    return res.status(401).json({ error: "Invalid username or password." });
   });
   app.post("/api/office/logout", (_req, res) => {
     res.set("Cache-Control", "no-store");
@@ -3668,14 +3993,117 @@ async function startServer() {
   });
   app.get("/api/office/me", (req, res) => {
     res.set("Cache-Control", "no-store");
-    return res.json({ authenticated: isOfficeAuthConfigured() && hasValidOfficeSession(req.headers.cookie) });
+    const session = parseOfficeSession(req.headers.cookie);
+    if (!session) {
+      return res.json({ authenticated: false });
+    }
+    return res.json({
+      authenticated: true,
+      role: session.role,
+      userId: session.userId,
+      allowed_sections: session.allowed_sections
+    });
   });
+  function setOfficeSessionCookie(res, req, sessionToken) {
+    const secure = isProduction ? "; SameSite=Lax; Secure" : "";
+    let attrs = `Path=/; HttpOnly; Max-Age=${OFFICE_SESSION_TTL_SECONDS}${secure}`;
+    if (isProduction && isQgstoreHost(req.hostname)) {
+      attrs += "; Domain=.qgstore.shop";
+    }
+    res.setHeader("Set-Cookie", `${OFFICE_SESSION_COOKIE}=${sessionToken}; ${attrs}`);
+  }
   const requireOfficeAccess = (req, res, next) => {
     if (!hasOfficeAccess(req.headers.cookie, req.get("x-office-key"))) {
       return res.status(401).json({ error: "Unauthorized." });
     }
     return next();
   };
+  function requireSuperAdmin(req, res) {
+    const session = parseOfficeSession(req.headers.cookie);
+    if (!session || session.role !== "super_admin") {
+      res.status(403).json({ error: "Forbidden: super_admin access required." });
+      return null;
+    }
+    return session;
+  }
+  app.get("/api/admin/users", requireOfficeAccess, async (req, res) => {
+    if (!requireSuperAdmin(req, res)) return;
+    if (!officeSupabase) {
+      return res.status(503).json({ error: "Server-side Supabase service role key is required." });
+    }
+    const { data, error } = await officeSupabase.from("team_users").select("id, email, name, role, permissions, is_active, created_at, updated_at").order("created_at", { ascending: false });
+    if (error) {
+      return res.status(500).json({ error: "Unable to fetch users.", details: error.message });
+    }
+    return res.json({ users: data });
+  });
+  app.post("/api/admin/users", requireOfficeAccess, async (req, res) => {
+    if (!requireSuperAdmin(req, res)) return;
+    if (!officeSupabase) {
+      return res.status(503).json({ error: "Server-side Supabase service role key is required." });
+    }
+    const { email, name, role, permissions, password } = req.body ?? {};
+    if (typeof email !== "string" || !email.includes("@") || typeof name !== "string" || name.length < 1) {
+      return res.status(400).json({ error: "Provide a valid email and name." });
+    }
+    const validRole = role === "super_admin" || role === "member" ? role : "member";
+    let passwordHash;
+    if (typeof password === "string" && password.length >= 8) {
+      const salt = randomBytes(16).toString("base64");
+      const derived = scryptSync(password, Buffer.from(salt, "base64"), 64).toString("base64");
+      passwordHash = `${salt}.${derived}`;
+    }
+    const { data, error } = await officeSupabase.from("team_users").insert({
+      email: email.toLowerCase().trim(),
+      name: name.trim(),
+      role: validRole,
+      permissions: permissions ?? {},
+      is_active: true,
+      password_hash: passwordHash
+    }).select("id, email, name, role, permissions, is_active, created_at, updated_at").single();
+    if (error) {
+      return res.status(500).json({ error: "Unable to create user.", details: error.message });
+    }
+    return res.status(201).json({ user: data });
+  });
+  app.patch("/api/admin/users/:id", requireOfficeAccess, async (req, res) => {
+    if (!requireSuperAdmin(req, res)) return;
+    if (!officeSupabase) {
+      return res.status(503).json({ error: "Server-side Supabase service role key is required." });
+    }
+    const userId = req.params.id;
+    const { name, role, permissions, is_active, password } = req.body ?? {};
+    const updates = {};
+    if (typeof name === "string") updates.name = name.trim();
+    if (role === "super_admin" || role === "member") updates.role = role;
+    if (permissions !== void 0) updates.permissions = permissions;
+    if (typeof is_active === "boolean") updates.is_active = is_active;
+    if (typeof password === "string" && password.length >= 8) {
+      const salt = randomBytes(16).toString("base64");
+      const derived = scryptSync(password, Buffer.from(salt, "base64"), 64).toString("base64");
+      updates.password_hash = `${salt}.${derived}`;
+    }
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ error: "No updatable fields provided." });
+    }
+    const { data, error } = await officeSupabase.from("team_users").update(updates).eq("id", userId).select("id, email, name, role, permissions, is_active, updated_at").single();
+    if (error) {
+      return res.status(500).json({ error: "Unable to update user.", details: error.message });
+    }
+    if (!data) return res.status(404).json({ error: "User not found." });
+    return res.json({ user: data });
+  });
+  app.delete("/api/admin/users/:id", requireOfficeAccess, async (req, res) => {
+    if (!requireSuperAdmin(req, res)) return;
+    if (!officeSupabase) {
+      return res.status(503).json({ error: "Server-side Supabase service role key is required." });
+    }
+    const { error } = await officeSupabase.from("team_users").delete().eq("id", req.params.id);
+    if (error) {
+      return res.status(500).json({ error: "Unable to delete user.", details: error.message });
+    }
+    return res.status(204).end();
+  });
   app.post("/api/office/agent-chat", requireOfficeAccess, async (req, res) => {
     res.set("Cache-Control", "no-store");
     const agentName = typeof req.body?.agent_name === "string" ? req.body.agent_name.trim() : "";
@@ -3709,6 +4137,57 @@ async function startServer() {
   app.get("/api/office/integrations", requireOfficeAccess, (_req, res) => {
     res.set("Cache-Control", "no-store");
     return res.json(getOfficeIntegrationFlags());
+  });
+  app.get("/api/employees/search", requireOfficeAccess, async (req, res) => {
+    try {
+      const { first_name, last_name, company, linkedin_url } = req.query;
+      const options = {
+        first_name: typeof first_name === "string" ? first_name : "",
+        last_name: typeof last_name === "string" ? last_name : "",
+        company: typeof company === "string" ? company : "",
+        linkedin_url: typeof linkedin_url === "string" ? linkedin_url : void 0
+      };
+      const results = await quickEnrich.searchPerson(options);
+      res.json({ success: true, results });
+    } catch (error) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+  app.post("/api/employees/bulk-find-verify", requireOfficeAccess, async (req, res) => {
+    try {
+      const { emails, include_risky = false } = req.body;
+      if (!emails || !Array.isArray(emails) || emails.length === 0) {
+        return res.status(400).json({ error: "emails array is required" });
+      }
+      const results = await quickEnrich.bulkFindVerify(emails, { include_risky });
+      res.json({ success: true, job_id: results.job_id, status: results.status });
+    } catch (error) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+  app.post("/api/leads/enrich-verify", requireOfficeAccess, async (req, res) => {
+    try {
+      const { emails, names, companies, linkedin_urls } = req.body;
+      if (!emails || !Array.isArray(emails) || emails.length === 0) {
+        return res.status(400).json({ error: "emails array is required" });
+      }
+      const results = await batchEnrichVerify(emails, names, companies, linkedin_urls);
+      const verifiedResults = results.filter((r) => r.email_type === "verified_valid");
+      const quarantinedResults = results.filter((r) => r.email_type !== "verified_valid");
+      res.json({
+        total_processed: results.length,
+        verified_count: verifiedResults.length,
+        quarantined_count: quarantinedResults.length,
+        verified_results: verifiedResults,
+        quarantined_results: quarantinedResults,
+        summary: {
+          pass_rate: verifiedResults.length / results.length * 100,
+          quarantine_rate: quarantinedResults.length / results.length * 100
+        }
+      });
+    } catch (error) {
+      res.status(500).json({ error: error.message });
+    }
   });
   app.get("/api/office/shows", requireOfficeAccess, async (_req, res) => {
     res.set("Cache-Control", "no-store");

@@ -1,86 +1,483 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Shield, Users, Settings, Activity } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Shield, Users, Settings, Activity, Plus, Edit, Trash2, Save, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
-interface AgentState {
-  agent_name: string;
-  status: string;
-  current_task: string;
-  updated_at: string;
+interface AdminUser {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  permissions?: Record<string, unknown> | null;
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
 }
 
-export default function SuperAdmin() {
-  const [agents, setAgents] = useState<AgentState[]>([]);
+interface SectionToggle {
+  id: string;
+  label: string;
+}
+
+const SECTIONS: SectionToggle[] = [
+  { id: 'digital_office', label: 'Digital Office' },
+  { id: 'radar_leadgen', label: 'Radar & LeadGen' },
+  { id: 'show_operations', label: 'Show Operations' },
+  { id: 'pricing_rates', label: 'Pricing & Rates' },
+  { id: 'agents_skills', label: 'Agents & Skills' },
+  { id: 'super_admin', label: 'Super Admin' },
+];
+
+const ROLE_PRESETS: Record<string, { role: string; sections: string[] }> = {
+  'Super Admin': { role: 'super_admin', sections: SECTIONS.map((s) => s.id) },
+  'Ops Manager': { role: 'member', sections: ['digital_office', 'show_operations', 'pricing_rates'] },
+  LeadGen: { role: 'member', sections: ['digital_office', 'radar_leadgen'] },
+  'Show Locator': { role: 'member', sections: ['show_operations'] },
+  'Pricing Analyst': { role: 'member', sections: ['pricing_rates'] },
+  Sales: { role: 'member', sections: ['digital_office'] },
+  Viewer: { role: 'member', sections: ['digital_office', 'radar_leadgen', 'show_operations', 'pricing_rates', 'agents_skills'] },
+  Custom: { role: 'member', sections: [] },
+};
+
+type View = 'list' | 'edit';
+export default function SuperAdmin({ role }: { role?: string | null }) {
+  const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [view, setView] = useState<View>('list');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const loadAgents = useCallback(async () => {
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
+  const [preset, setPreset] = useState<'Super Admin' | 'Ops Manager' | 'LeadGen' | 'Show Locator' | 'Pricing Analyst' | 'Sales' | 'Viewer' | 'Custom'>('Viewer');
+  const [selectedSections, setSelectedSections] = useState<string[]>([]);
+  const [isActive, setIsActive] = useState(true);
+  const [password, setPassword] = useState('');
+
+  const activePreset = ROLE_PRESETS[preset];
+  const presetSections = activePreset ? activePreset.sections : [];
+
+  const handlePresetChange = (value: string) => {
+    setPreset(value as any);
+    setSelectedSections(ROLE_PRESETS[value]?.sections ?? []);
+    setFormError('');
+  };
+
+  useEffect(() => {
+    fetchUsers();
+  }, []);
+
+  const fetchUsers = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch('/api/office/agents');
-      if (!res.ok) throw new Error('Failed to load agents');
+      const res = await fetch('/api/admin/users', { credentials: 'same-origin', cache: 'no-store' });
+      if (!res.ok) {
+        if (res.status === 401) throw new Error('Session expired. Sign in again.');
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'Unable to load users.');
+      }
       const data = await res.json();
-      setAgents(Array.isArray(data) ? data : []);
+      setUsers(Array.isArray(data.users) ? data.users : []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unknown error');
+      setError(e instanceof Error ? e.message : 'Failed to load users.');
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    loadAgents();
-  }, [loadAgents]);
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setFormError('');
+    if (!email.includes('@')) {
+      setFormError('Provide a valid email.');
+      return;
+    }
+    const payload: Record<string, unknown> = {
+      email: email.toLowerCase().trim(),
+      name: name.trim(),
+      role: activePreset.role,
+      permissions: { allowed_sections: selectedSections },
+      is_active: isActive,
+      password,
+    };
+    setSaving(true);
+    try {
+      const res = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'Unable to create user.');
+      }
+      const body = await res.json();
+      setUsers([(body.user as AdminUser), ...users]);
+      resetForm();
+      setView('list');
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : 'Failed to create user.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
-  const statusCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    agents.forEach((a) => {
-      counts[a.status] = (counts[a.status] || 0) + 1;
-    });
-    return counts;
-  }, [agents]);
+  const handleUpdate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setFormError('');
+    if (!editingId) return;
+    const payload: Record<string, unknown> = {
+      name: name.trim(),
+      role: activePreset.role,
+      permissions: { allowed_sections: selectedSections },
+      is_active: isActive,
+      password,
+    };
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/admin/users/${editingId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'Unable to update user.');
+      }
+      const body = await res.json();
+      setUsers(users.map((u) => (u.id === editingId ? (body.user as AdminUser) : u)));
+      resetForm();
+      setEditingId(null);
+      setView('list');
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : 'Failed to update user.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!window.confirm('Delete this user?')) return;
+    try {
+      const res = await fetch(`/api/admin/users/${id}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      if (!res.ok) throw new Error('Unable to delete user.');
+      setUsers(users.filter((u) => u.id !== id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to delete user.');
+    }
+  };
+
+  const handleToggleActive = async (user: AdminUser) => {
+    try {
+      const res = await fetch(`/api/admin/users/${user.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        body: JSON.stringify({ is_active: !user.is_active }),
+      });
+      if (!res.ok) throw new Error('Unable to toggle user.');
+      setUsers(users.map((u) => (u.id === user.id ? { ...u, is_active: !u.is_active } : u)));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to update user.');
+    }
+  };
+
+  const resetForm = () => {
+    setEmail('');
+    setName('');
+    setPreset('Viewer');
+    setSelectedSections([]);
+    setIsActive(true);
+    setPassword('');
+    setFormError('');
+    setEditingId(null);
+    setView('list');
+  };
+
+  const editUser = (user: AdminUser) => {
+    setEditingId(user.id);
+    setEmail(user.email);
+    setName(user.name);
+    setIsActive(user.is_active);
+    setPassword('');
+    const allowed = (user.permissions as Record<string, unknown>)?.allowed_sections as string[] | undefined;
+    const sections = Array.isArray(allowed) ? allowed : [];
+    const presetKey = Object.entries(ROLE_PRESETS).find(([, p]) => p.role === user.role && p.sections.length === sections.length && sections.every((s) => p.sections.includes(s)))?.[0];
+    setPreset((presetKey ?? 'Custom') as any);
+    setSelectedSections(sections);
+    setView('edit');
+    setFormError('');
+  };
+
+  const cancelEdit = () => {
+    resetForm();
+    setView('list');
+  };
+
+  const hasSuperAdmin = users.some((u) => u.role === 'super_admin' && u.is_active);
+  const activeUsers = users.filter((u) => u.is_active);
+
+  const disabledActions = view === 'edit' && editingId && users.find((u) => u.id === editingId)?.role === 'super_admin' && !hasSuperAdmin;
 
   return (
     <div className="space-y-6">
-      <div className="glass-panel p-6">
-        <div className="flex items-center justify-between gap-4">
+      <header className="glass-panel p-6">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h2 className="text-xl font-light text-white tracking-tight flex items-center gap-3">
               <Shield className="w-5 h-5 text-gold-400" />
               Super Admin
             </h2>
             <p className="text-[10px] text-slate-500 mt-1 uppercase tracking-widest font-mono">
-              Office command center &amp; agent registry
+              User management &amp; role-based section access
             </p>
           </div>
-          <div className="flex gap-2">
-            <NavStat label="Total" value={agents.length} color="cyan" />
-            <NavStat
-              label="Working"
-              value={statusCounts['working'] || 0}
-              color="emerald"
-            />
-            <NavStat label="Idle" value={statusCounts['idle'] || 0} color="slate" />
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => resetForm()}
+              onMouseDown={(e) => e.preventDefault()}
+              className="px-4 py-2.5 text-[11px] font-mono font-bold uppercase tracking-tighter bg-white/5 border border-white/10 rounded-xl hover:bg-white/10 text-white transition-colors shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5 mr-1.5" /> Add User
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {error && (
+        <div className="glass-card p-3 rounded-lg border border-red-500/20 bg-red-500/5">
+          <p className="text-[11px] text-red-400 font-mono">{error}</p>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* User list */}
+        <div className="lg:col-span-7 space-y-3">
+          <div className="glass-panel p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-white">
+                Users ({activeUsers.length} active / {users.length} total)
+              </h3>
+              {loading && <span className="text-[10px] text-gold-400 animate-pulse">loading…</span>}
+            </div>
+            {users.length === 0 && !loading && (
+              <div className="h-24 flex flex-col items-center justify-center text-center">
+                <Users className="w-8 h-8 text-slate-600 mb-2" />
+                <p className="text-[10px] text-slate-500 font-mono uppercase tracking-widest">No users found</p>
+              </div>
+            )}
+            <div className="overflow-y-auto max-h-[60vh]">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-white/5">
+                    <th className="text-[9px] text-slate-400 font-mono uppercase tracking-widest pb-2">User</th>
+                    <th className="text-[9px] text-slate-400 font-mono uppercase tracking-widest pb-2">Role</th>
+                    <th className="text-[9px] text-slate-400 font-mono uppercase tracking-widest pb-2">Status</th>
+                    <th className="text-[9px] text-slate-400 font-mono uppercase tracking-widest pb-2 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map((user) => (
+                    <tr key={user.id} className="border-b border-white/5 hover:bg-white/5 transition-colors">
+                      <td className="py-2 text-[11px] text-white font-mono truncate max-w-[140px]">
+                        {user.name}
+                      </td>
+                      <td className="py-2 text-[10px] font-mono">
+                        <span
+                          className={cn(
+                            'inline-block px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-tighter',
+                            user.role === 'super_admin'
+                              ? 'bg-gold-500/15 border border-gold-500/30 text-gold-400'
+                              : 'bg-white/5 border border-white/10 text-slate-300',
+                          )}
+                        >
+                          {user.role}
+                        </span>
+                      </td>
+                      <td className="py-2 text-[10px] font-mono">
+                        <span
+                          className={cn(
+                            'inline-block px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-tighter',
+                            user.is_active
+                              ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-400'
+                              : 'bg-red-500/15 border border-red-500/30 text-red-400',
+                          )}
+                        >
+                          {user.is_active ? 'active' : 'inactive'}
+                        </span>
+                      </td>
+                      <td className="py-2 text-right">
+                        <div className="flex items-center justify-end gap-1">
+                          {!disabledActions && (
+                            <button
+                              onClick={() => editUser(user)}
+                              className="p-1.5 text-slate-400 hover:text-gold-400 transition-colors"
+                              title="Edit"
+                            >
+                              <Edit className="w-3 h-3" />
+                            </button>
+                          )}
+                          <button
+                            onClick={() => handleToggleActive(user)}
+                            className="p-1.5 text-slate-400 hover:text-white transition-colors"
+                            title={user.is_active ? 'Deactivate' : 'Activate'}
+                          >
+                            {user.is_active ? (
+                              <span className="w-3 h-3 bg-red-500/50 rounded-full" />
+                            ) : (
+                              <span className="w-3 h-3 bg-emerald-500/50 rounded-full" />
+                            )}
+                          </button>
+                          {user.role !== 'super_admin' && (
+                            <button
+                              onClick={() => handleDelete(user.id)}
+                              className="p-1.5 text-slate-400 hover:text-red-400 transition-colors"
+                              title="Delete"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        {/* Form panel */}
+        <div className="lg:col-span-5 space-y-3">
+          <div className="glass-panel p-4">
+            <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-white mb-3">
+              {editingId ? 'Edit User' : 'Create User'}
+            </h3>
+            <form onSubmit={editingId ? handleUpdate : handleSubmit} className="space-y-3">
+              <div className="space-y-2">
+                <label className="block text-[9px] text-slate-400 font-mono uppercase tracking-widest">Email</label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full px-3 py-2 bg-[#0a0800]/40 border border-white/10 rounded-lg text-[11px] text-white font-mono placeholder-slate-600 focus:outline-none focus:border-gold-500/50"
+                  placeholder="name@company.com"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="block text-[9px] text-slate-400 font-mono uppercase tracking-widest">Name</label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full px-3 py-2 bg-[#0a0800]/40 border border-white/10 rounded-lg text-[11px] text-white font-mono placeholder-slate-600 focus:outline-none focus:border-gold-500/50"
+                  placeholder="Full name"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="block text-[9px] text-slate-400 font-mono uppercase tracking-widest">Role preset</label>
+                <select
+                  value={preset}
+                  onChange={(e) => handlePresetChange(e.target.value)}
+                  className="w-full px-3 py-2 bg-[#0a0800]/40 border border-white/10 rounded-lg text-[11px] text-white font-mono focus:outline-none focus:border-gold-500/50"
+                >
+                  {Object.keys(ROLE_PRESETS).map((key) => (
+                    <option key={key} value={key}>
+                      {key}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-2">
+                <label className="block text-[9px] text-slate-400 font-mono uppercase tracking-widest">Allowed sections</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {SECTIONS.map((section) => (
+                    <label key={section.id} className="flex items-center gap-2 p-2 bg-[#0a0800]/40 border border-white/10 rounded-lg cursor-pointer hover:border-white/20 transition-colors">
+                      <input
+                        type="checkbox"
+                        checked={selectedSections.includes(section.id)}
+                        onChange={() => {
+                          const next = selectedSections.includes(section.id)
+                            ? selectedSections.filter((s) => s !== section.id)
+                            : [...selectedSections, section.id];
+                          setSelectedSections(next);
+                          if (preset !== 'Custom') setPreset('Custom');
+                        }}
+                        className="w-3 h-3 bg-[#0a0800]/60 border border-white/20 rounded text-gold-400 focus:ring-gold-500 accent-gold-400"
+                      />
+                      <span className="text-[10px] text-white font-mono">{section.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              {!editingId && (
+                <div className="space-y-2">
+                  <label className="block text-[9px] text-slate-400 font-mono uppercase tracking-widest">Password (min 8)</label>
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full px-3 py-2 bg-[#0a0800]/40 border border-white/10 rounded-lg text-[11px] text-white font-mono placeholder-slate-600 focus:outline-none focus:border-gold-500/50"
+                    placeholder="••••••••"
+                  />
+                </div>
+              )}
+              <div className="flex items-center gap-2 pt-2 border-t border-white/5">
+                <input
+                  type="checkbox"
+                  checked={isActive}
+                  onChange={() => setIsActive(!isActive)}
+                  className="w-3 h-3 bg-[#0a0800]/60 border border-white/20 rounded text-gold-400 focus:ring-gold-500 accent-gold-400"
+                />
+                <label className="text-[10px] text-white font-mono cursor-pointer">Active</label>
+              </div>
+              {formError && (
+                <p className="text-[10px] text-red-400 font-mono">{formError}</p>
+              )}
+              <div className="flex gap-2 mt-3">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="flex-1 py-2.5 bg-gold-500 hover:bg-gold-400 text-black font-mono font-bold text-[11px] uppercase tracking-tighter rounded-lg disabled:opacity-50 transition-colors shrink-0"
+                >
+                  {saving ? (editingId ? 'Saving…' : 'Creating…') : editingId ? 'Save Changes' : 'Create User'}
+                </button>
+                <button
+                  type="button"
+                  onClick={cancelEdit}
+                  disabled={saving}
+                  className="px-3 py-2.5 bg-white/5 border border-white/10 text-[11px] font-mono font-bold uppercase tracking-tighter text-white rounded-lg disabled:opacity-50 hover:bg-white/10 transition-colors shrink-0"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div className="glass-card p-3 rounded-lg">
+            <h4 className="text-[9px] text-slate-400 font-mono uppercase tracking-widest mb-2">Role presets</h4>
+            <div className="space-y-1">
+              {Object.entries(ROLE_PRESETS).map(([key, value]) => (
+                <div key={key} className="flex justify-between items-center p-1.5 bg-white/5 rounded text-[9px]">
+                  <span className="text-white font-mono">{key}</span>
+                  <span className="text-slate-500 font-mono">{value.sections.length} sections</span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-function NavStat({ label, value, color }: { label: string; value: number; color: string }) {
-  const bg = color === 'cyan' ? 'rgba(34,211,238,0.15)' : color === 'emerald' ? 'rgba(16,185,129,0.15)' : 'rgba(143,165,164,0.15)';
-  const text = color === 'cyan' ? '#22d3ee' : color === 'emerald' ? '#10b981' : '#8fa5a4';
-  return (
-    <div className="flex flex-col items-center gap-1 p-2 rounded-lg" style={{ background: bg }}>
-      <div className="w-6 h-6 rounded-full flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.3)' }}>
-        <span className="text-[9px] font-bold">{String(value).charAt(0)}</span>
-      </div>
-      <p className="text-[9px] font-mono font-bold uppercase tracking-tighter" style={{ color: text }}>
-        {value}
-      </p>
-      <p className="text-[8px] text-slate-500 uppercase tracking-widest">{label}</p>
     </div>
   );
 }
