@@ -156,9 +156,19 @@ function getCookieValue(cookieHeader: string | undefined, cookieName: string) {
   return '';
 }
 
-function parseOfficeSession(cookieHeader: string | undefined): OfficeSessionPayload | null {
-  if (!officeConfig.sessionSecret) return null;
-  const token = getCookieValue(cookieHeader, OFFICE_SESSION_COOKIE);
+function getCookieValues(cookieHeader: string | undefined, cookieName: string): string[] {
+  if (!cookieHeader) return [];
+  const values: string[] = [];
+  for (const cookie of cookieHeader.split(';')) {
+    const separator = cookie.indexOf('=');
+    if (separator < 0 || cookie.slice(0, separator).trim() !== cookieName) continue;
+    const value = cookie.slice(separator + 1).trim();
+    if (value) values.push(value);
+  }
+  return values;
+}
+
+function parseOfficeSessionToken(token: string): OfficeSessionPayload | null {
   const separator = token.lastIndexOf('.');
   if (separator <= 0 || separator === token.length - 1) return null;
 
@@ -191,6 +201,15 @@ function parseOfficeSession(cookieHeader: string | undefined): OfficeSessionPayl
   } catch {
     return null;
   }
+}
+
+function parseOfficeSession(cookieHeader: string | undefined): OfficeSessionPayload | null {
+  if (!officeConfig.sessionSecret) return null;
+  for (const token of getCookieValues(cookieHeader, OFFICE_SESSION_COOKIE)) {
+    const parsed = parseOfficeSessionToken(token);
+    if (parsed) return parsed;
+  }
+  return null;
 }
 
 function hasValidOfficeSession(cookieHeader: string | undefined): boolean {
@@ -4020,6 +4039,7 @@ function normalizeMode(rawMode: unknown): ApiTierMode {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use((_req, res, next) => {
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -4083,13 +4103,26 @@ async function startServer() {
     return res.status(401).json({ error: 'Invalid username or password.' });
   });
 
-  app.post('/api/office/logout', (_req, res) => {
+  function isSecureRequest(req: express.Request): boolean {
+    return isProduction || req.secure || String(req.get('x-forwarded-proto') || '').includes('https');
+  }
+
+  function getEffectiveHost(req: express.Request): string {
+    return (req.hostname || req.headers.host || '').split(':')[0].toLowerCase();
+  }
+
+  app.post('/api/office/logout', (req, res) => {
     res.set('Cache-Control', 'no-store');
-    const secureCookie = isProduction ? '; Secure' : '';
-    res.setHeader(
-      'Set-Cookie',
-      `${OFFICE_SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT${secureCookie}`,
-    );
+    const secureCookie = isSecureRequest(req) ? '; Secure' : '';
+    const cookies = [
+      `${OFFICE_SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT${secureCookie}`,
+    ];
+    if (isQgstoreHost(getEffectiveHost(req))) {
+      cookies.push(
+        `${OFFICE_SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Domain=.qgstore.shop; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT${secureCookie}`,
+      );
+    }
+    res.setHeader('Set-Cookie', cookies);
     return res.status(204).end();
   });
 
@@ -4108,12 +4141,16 @@ async function startServer() {
   });
 
   function setOfficeSessionCookie(res: express.Response, req: express.Request, sessionToken: string) {
-    const secure = isProduction ? '; SameSite=Lax; Secure' : '';
-    let attrs = `Path=/; HttpOnly; Max-Age=${OFFICE_SESSION_TTL_SECONDS}${secure}`;
-    if (isProduction && isQgstoreHost(req.hostname)) {
-      attrs += '; Domain=.qgstore.shop';
+    const secureCookie = isSecureRequest(req) ? '; Secure' : '';
+    const baseAttrs = `Path=/; HttpOnly; SameSite=Lax; Max-Age=${OFFICE_SESSION_TTL_SECONDS}${secureCookie}`;
+    if (isQgstoreHost(getEffectiveHost(req))) {
+      res.setHeader('Set-Cookie', [
+        `${OFFICE_SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT${secureCookie}`,
+        `${OFFICE_SESSION_COOKIE}=${sessionToken}; ${baseAttrs}; Domain=.qgstore.shop`,
+      ]);
+    } else {
+      res.setHeader('Set-Cookie', `${OFFICE_SESSION_COOKIE}=${sessionToken}; ${baseAttrs}`);
     }
-    res.setHeader('Set-Cookie', `${OFFICE_SESSION_COOKIE}=${sessionToken}; ${attrs}`);
   }
 
   const requireOfficeAccess: RequestHandler = (req, res, next) => {
