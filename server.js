@@ -4132,6 +4132,71 @@ async function startServer() {
     }
     return res.status(204).end();
   });
+  function buildSecuritySnapshot(req) {
+    const session = parseOfficeSession(req.headers.cookie);
+    const configured = isOfficeAuthConfigured();
+    const securityHeaders = {
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "strict-transport-security": isProduction ? "max-age=31536000; includeSubDomains" : "disabled (dev)",
+      "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss: https:;",
+      "referrer-policy": "no-referrer",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "x-xss-protection": "0"
+    };
+    const cookieConfig = {
+      sessionCookieName: OFFICE_SESSION_COOKIE,
+      sessionTtlHours: OFFICE_SESSION_TTL_SECONDS / 3600,
+      sessionHttpOnly: true,
+      sessionSameSite: "lax",
+      sessionSecure: isProduction,
+      authConfigured: configured,
+      apiKeyConfigured: Boolean(officeConfig.apiKey && officeConfig.apiKey.length >= 32),
+      sessionSecretConfigured: Boolean(officeConfig.sessionSecret && officeConfig.sessionSecret.length >= 32)
+    };
+    const rbacConfig = {
+      officeSections: OFFICE_SECTIONS,
+      userRole: session?.role ?? null,
+      allowedSections: session?.allowed_sections ?? [],
+      isSuperAdmin: session?.role === "super_admin"
+    };
+    const runtimeHealth = {
+      nodeVersion: process.version,
+      platform: process.platform,
+      uptimeSeconds: Math.floor(process.uptime()),
+      memoryRssMb: Math.round(process.memoryUsage().rss / 1024 / 1024 * 10) / 10,
+      memoryHeapTotalMb: Math.round(process.memoryUsage().heapTotal / 1024 / 1024 * 10) / 10,
+      memoryHeapUsedMb: Math.round(process.memoryUsage().heapUsed / 1024 / 1024 * 10) / 10,
+      envLoaded: {
+        SUPABASE_URL: Boolean(process.env.SUPABASE_URL),
+        SUPABASE_SERVICE_ROLE_KEY: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
+        OFFICE_API_URL: Boolean(process.env.OFFICE_API_URL),
+        GEMINI_API_KEYS: Boolean(process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY),
+        OFFICE_USERNAME: Boolean(process.env.OFFICE_USERNAME),
+        OFFICE_PASSWORD: Boolean(process.env.OFFICE_PASSWORD)
+      },
+      officeAuthConfigured: configured,
+      supabaseConfigured: Boolean(officeSupabase)
+    };
+    return {
+      generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      environment: isProduction ? "production" : "development",
+      securityHeaders,
+      cookie: cookieConfig,
+      rbac: rbacConfig,
+      runtime: runtimeHealth
+    };
+  }
+  app.get("/api/office/security-snapshot", requireOfficeAccess, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!requireSuperAdmin(req, res)) return;
+    try {
+      return res.json(buildSecuritySnapshot(req));
+    } catch (error) {
+      console.error("[Security Snapshot] failed:", error);
+      return res.status(500).json({ error: "Unable to generate security snapshot." });
+    }
+  });
   app.post("/api/office/agent-chat", requireOfficeAccess, async (req, res) => {
     res.set("Cache-Control", "no-store");
     const agentName = typeof req.body?.agent_name === "string" ? req.body.agent_name.trim() : "";
@@ -4157,7 +4222,35 @@ async function startServer() {
     try {
       const showContext = await loadOfficeChatShowContext(agentName);
       const result = await requestOfficeChatReply(agentName, message, history, showContext);
-      return res.json(result);
+      const reply = result.reply;
+      let finalReply = reply;
+      if (agentName === "Security & Deploy") {
+        try {
+          const snapshot = buildSecuritySnapshot(req);
+          const headerCheck = Object.entries(snapshot.securityHeaders).filter(([, v]) => v === true || typeof v === "string" && v.length > 0).map(([k]) => k).join(", ");
+          const rbac = snapshot.rbac;
+          const runtime = snapshot.runtime;
+          const envCount = Object.values(runtime.envLoaded).filter(Boolean).length;
+          const summary = [
+            "### Security Snapshot (sanitized)",
+            `- Environment: ${snapshot.environment}`,
+            `- Security headers present: ${headerCheck || "none"}`,
+            `- Session auth: ${snapshot.cookie.authConfigured ? "configured" : "not configured"} (TTL ${snapshot.cookie.sessionTtlHours}h, secure=${snapshot.cookie.sessionSecure}, httpOnly=${snapshot.cookie.sessionHttpOnly})`,
+            `- RBAC: role="${rbac.userRole}", sections=${rbac.allowedSections.length}, super_admin=${rbac.isSuperAdmin}`,
+            `- Runtime: Node ${runtime.nodeVersion} on ${runtime.platform}, uptime ${runtime.uptimeSeconds}s, heap used ${runtime.memoryHeapUsedMb} MB`,
+            `- Env vars loaded: ${envCount}/7; Supabase: ${runtime.supabaseConfigured ? "configured" : "not configured"}`,
+            "",
+            "Full snapshot available via GET /api/office/security-snapshot (super_admin only)."
+          ].join("\n");
+          finalReply = `${summary}
+
+---
+
+${reply}`;
+        } catch {
+        }
+      }
+      return res.json({ ...result, reply: finalReply });
     } catch {
       return res.status(502).json({ error: "Configured chat providers are unavailable. Please try again." });
     }

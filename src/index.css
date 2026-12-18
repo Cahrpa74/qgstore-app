@@ -5,6 +5,7 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   --font-serif: "Playfair Display", serif;
 
+  /* Obsidian & Gold hierarchy (base canvas #080704). */
   --color-slate-950: #0a0800;
   --color-brand-gold: #d4af37;
   --color-brand-gold-dark: #b8941e;
@@ -18,11 +19,23 @@
   --color-gold-500: #c99a1c;
   --color-gold-600: #b8941e;
   --color-gold-900: #4a3708;
-  --color-surface: #0b0e16;
-  --color-surface-elev: #111420;
+
+  /* UI/UX Pro Max design tokens — surface elevation & borders. */
+  --color-surface: #080704;
+  --color-surface-elev: #0f0c05;
+  --color-surface-elev-2: #15110a;
   --color-border: rgba(212, 175, 55, 0.08);
   --color-border-hover: rgba(212, 175, 55, 0.3);
   --color-glass: rgba(10, 8, 0, 0.6);
+  --color-glass-elev: rgba(15, 12, 5, 0.75);
+
+  /* Section accent tokens (carried from UI/UX Pro Max palette). */
+  --color-section-amber: #fbbf24;
+  --color-section-emerald: #34d399;
+  --color-section-violet: #a78bfa;
+  --color-section-sky: #38bdf8;
+  --color-section-rose: #fb7185;
+  --color-section-cyan: #22d3ee;
 }
 
 @layer base {
@@ -125,4 +138,40 @@
 @keyframes pulse-slow {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.6; }
+}
+
+/* UI/UX Pro Max — elevated surface utilities. */
+.uux-surface-base {
+  background: var(--color-surface);
+}
+.uux-surface-elev {
+  background: var(--color-surface-elev);
+}
+.uux-surface-elev-2 {
+  background: var(--color-surface-elev-2);
+}
+.uux-glass-panel {
+  @apply bg-white/[0.03] border border-white/10 backdrop-blur-xl rounded-2xl;
+  background: var(--color-glass);
+  box-shadow: 0 20px 40px -10px rgba(139, 105, 20, 0.3);
+}
+.uux-glass-elev {
+  @apply bg-white/[0.02] border border-white/5 backdrop-blur-md rounded-xl hover:bg-white/[0.05] transition-all duration-300;
+  background: var(--color-glass-elev);
+}
+.uux-border-gold {
+  border-color: var(--color-brand-gold);
+}
+.uux-text-gold {
+  color: var(--color-brand-gold);
+}
+.uux-section-border {
+  border-image: linear-gradient(90deg, var(--color-brand-gold), transparent) 1;
+}
+.uux-keep-alive-pulse {
+  animation: uux-keep-alive 3s ease-in-out infinite;
+}
+@keyframes uux-keep-alive {
+  0%, 100% { opacity: 1; box-shadow: 0 0 20px rgba(212, 175, 55, 0.15); }
+  50% { opacity: 0.85; box-shadow: 0 0 35px rgba(212, 175, 55, 0.25); }
 }

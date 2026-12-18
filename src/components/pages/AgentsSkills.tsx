@@ -48,6 +48,7 @@ interface AgentMeta {
   accentBadge: string;
   accentBorder: string;
   starterPrompts: string[];
+  skillRefs?: string[];
 }
 
 const AGENTS_META: AgentMeta[] = [
@@ -67,13 +68,15 @@ const AGENTS_META: AgentMeta[] = [
     name: 'UI & 3D Designer',
     short: 'UI',
     role: 'UI/UX & 3D Designer',
-    mission: 'Visual hierarchy, responsive dark-gold design system, and WebGL office polish.',
+    mission: 'Visual hierarchy, responsive dark-gold design system (Obsidian & Gold), WebGL office polish, and UI/UX Pro Max design system integration.',
     accentBadge: 'bg-pink-500/15 text-pink-300 border-pink-400/30',
     accentBorder: 'border-pink-400/40',
     starterPrompts: [
-      'Audit our dashboard spacing and color contrast using the UI/UX skill.',
-      'Propose layout improvements for the Pricing & Rates comparison cards.',
+      'Audit our dashboard spacing and color contrast using the UI/UX Pro Max design system.',
+      'Propose layout improvements for the Pricing & Rates comparison cards using UI/UX Pro Max tokens.',
+      'Review the 2D/3D office floor for visual hierarchy and Keep-Alive layout compliance.',
     ],
+    skillRefs: ['ui-ux-design-system', 'ui-ux-pro-max'],
   },
   {
     name: 'Security & Deploy',
@@ -506,11 +509,22 @@ export default function AgentsSkills() {
                   <span className={cn('px-2 py-0.5 rounded-full border text-[10px] font-mono uppercase', statusChip(activeState?.status || 'idle'))}>
                     {activeState?.status || 'idle'}
                   </span>
+                  {activeMeta.skillRefs?.length && (
+                    <span className="px-2 py-0.5 rounded-full border border-gold-400/30 bg-gold-500/10 text-[9px] font-mono text-gold-300 uppercase tracking-tighter">
+                      UI/UX Pro Max
+                    </span>
+                  )}
                   <span className="text-[10px] font-mono text-slate-500">
                     {formatFreshness(activeState?.updated_at || '', now)}
                   </span>
                 </div>
                 <p className="text-xs text-slate-400 mt-0.5">{activeMeta.mission}</p>
+                {activeMeta.skillRefs?.length && (
+                  <div className="mt-1.5 flex items-center gap-1.5 text-[9px] font-mono text-slate-500">
+                    <span className="w-0.5 h-0.5 rounded-full bg-gold-400/40" />
+                    {activeMeta.skillRefs.join(' · ')}
+                  </div>
+                )}
               </div>
             </div>
 

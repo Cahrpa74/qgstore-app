@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   LayoutDashboard,
   Radar,
@@ -138,18 +138,26 @@ export default function Sidebar({
   allowedSections,
   lockedSection,
 }: SidebarProps) {
+  const [showOpsVisible, setShowOpsVisible] = useState(true);
+
   const visibleSections = useMemo(() => {
-    const permitted =
-      role === 'super_admin'
-        ? SECTIONS
-        : SECTIONS.filter(
-            (section) => section.id !== 'superadmin' && allowedSections.includes(section.id),
-          );
+    let permitted: SectionItem[];
+    if (role === 'super_admin') {
+      permitted = SECTIONS;
+    } else {
+      permitted = SECTIONS.filter(
+        (section) => section.id !== 'superadmin' && allowedSections.includes(section.id),
+      );
+    }
+    // Super Admin toggle: hide/show Show Operations section.
+    if (!showOpsVisible) {
+      permitted = permitted.filter((section) => section.id !== 'showops');
+    }
     if (lockedSection) {
       return permitted.filter((section) => section.id === lockedSection);
     }
     return permitted;
-  }, [role, allowedSections, lockedSection]);
+  }, [role, allowedSections, lockedSection, showOpsVisible]);
 
   const groupedSections = useMemo(
     () =>
@@ -265,6 +273,31 @@ export default function Sidebar({
           )}
         </nav>
 
+        {role === 'super_admin' && (
+          <div className="px-4 py-3 border-t border-white/10 bg-black/40">
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
+                Show Operations
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowOpsVisible((prev) => !prev)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 px-2 py-1 rounded border text-[10px] font-mono uppercase transition-colors',
+                  showOpsVisible
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                    : 'bg-white/5 border-white/10 text-slate-500',
+                )}
+              >
+                <span className={cn('w-1.5 h-1.5 rounded-full', showOpsVisible ? 'bg-emerald-400' : 'bg-slate-600')} />
+                {showOpsVisible ? 'SHOW' : 'HIDE'}
+              </button>
+            </div>
+            <span className="text-[9px] text-slate-500 font-mono uppercase tracking-tighter ml-1">
+              Toggle ops.qgstore.shop module visibility
+            </span>
+          </div>
+        )}
         <div className="px-4 py-3 border-t border-white/10 bg-black/40 flex items-center justify-between text-[10px] font-mono text-slate-400">
           <span className="uppercase tracking-wider">Scope</span>
           <span className="text-gold-400 font-bold">
