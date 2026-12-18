@@ -11,6 +11,23 @@ import Sidebar from './components/Sidebar';
 const OFFICE_ROUTE = '/ops-cahrpa';
 type SectionId = 'digitaloffice' | 'leadgen' | 'showops' | 'pricing' | 'agents' | 'superadmin';
 
+const SUBDOMAIN_SECTION_MAP: Record<string, SectionId> = {
+  office: 'digitaloffice',
+  radar: 'leadgen',
+  ops: 'showops',
+  pricing: 'pricing',
+  agents: 'agents',
+  admin: 'superadmin',
+};
+
+function getSubdomainSection(): SectionId | null {
+  const host = window.location.hostname.toLowerCase();
+  const parts = host.split('.');
+  if (parts.length < 3) return null;
+  if (parts.slice(-2).join('.') !== 'qgstore.shop') return null;
+  return SUBDOMAIN_SECTION_MAP[parts[0]] ?? null;
+}
+
 const SECTION_IDS: SectionId[] = [
   'digitaloffice',
   'leadgen',
@@ -2028,8 +2045,9 @@ export default function App() {
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
 
-  const [activeSection, setActiveSection] = useState<SectionId>('digitaloffice');
-  const [collapsed, setCollapsed] = useState(false);
+  const subdomainSection = useMemo(() => getSubdomainSection(), []);
+  const [activeSection, setActiveSection] = useState<SectionId>(subdomainSection ?? 'digitaloffice');
+  const [sidebarOpen, setSidebarOpen] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -2037,7 +2055,7 @@ export default function App() {
       try {
         const response = await fetch('/api/office/me', {
           cache: 'no-store',
-          credentials: 'same-origin',
+          credentials: 'include',
         });
         if (!response.ok) throw new Error(`Unable to verify office session (${response.status})`);
         const payload = await response.json();
@@ -2058,12 +2076,24 @@ export default function App() {
     };
   }, []);
 
+  const effectiveAllowedSections = useMemo<SectionId[]>(() => {
+    if (officeRole === 'super_admin') return SECTION_IDS;
+    return officeAllowedSections.filter((s) => s !== 'superadmin');
+  }, [officeRole, officeAllowedSections]);
+
+  const subdomainAuthorized =
+    !subdomainSection || effectiveAllowedSections.includes(subdomainSection);
+
   useEffect(() => {
-    if (!officeAuthed || officeRole === 'super_admin') return;
-    if (!officeAllowedSections.includes(activeSection)) {
-      setActiveSection(officeAllowedSections[0] ?? 'digitaloffice');
+    if (!officeAuthed) return;
+    if (subdomainSection) {
+      if (activeSection !== subdomainSection) setActiveSection(subdomainSection);
+      return;
     }
-  }, [officeAuthed, officeRole, officeAllowedSections, activeSection]);
+    if (effectiveAllowedSections.length > 0 && !effectiveAllowedSections.includes(activeSection)) {
+      setActiveSection(effectiveAllowedSections[0]);
+    }
+  }, [officeAuthed, subdomainSection, effectiveAllowedSections, activeSection]);
 
   const handleOfficeLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -2073,7 +2103,7 @@ export default function App() {
       const response = await fetch('/api/office/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
+        credentials: 'include',
         cache: 'no-store',
         body: JSON.stringify({ username: loginUsername, password: loginPassword }),
       });
@@ -2096,7 +2126,7 @@ export default function App() {
     try {
       const response = await fetch('/api/office/logout', {
         method: 'POST',
-        credentials: 'same-origin',
+        credentials: 'include',
         cache: 'no-store',
       });
       if (!response.ok) throw new Error(`Logout failed (${response.status})`);
@@ -2111,7 +2141,7 @@ export default function App() {
     setOfficeLoginError('');
   };
 
-  const isOfficePath = window.location.pathname.replace(/\/+$/, '') === OFFICE_ROUTE;
+  const isOfficePath = Boolean(subdomainSection) || window.location.pathname.replace(/\/+$/, '') === OFFICE_ROUTE;
 
   return (
     <div className="min-h-screen relative overflow-x-hidden font-sans selection:bg-gold-500/30 selection:text-white">
@@ -2213,22 +2243,47 @@ export default function App() {
       {isOfficePath && officeAuthed && (
         <>
           {/* Top Navigation Rail (Immersive Branding) */}
-          <nav className="fixed top-0 left-0 w-full h-20 px-8 flex justify-between items-center z-50 bg-[#0a0800]/40 backdrop-blur-xl border-b border-white/5">
-        <div className="flex items-center gap-5">
-           <div className="h-10 w-10 bg-gradient-to-br from-gold-400 to-amber-600 rounded-xl flex items-center justify-center shadow-[0_0_25px_rgba(212,175,55,0.3)] animate-pulse">
-              <Activity className="w-6 h-6 text-white" />
-           </div>
-           <div>
-             <h1 className="text-xl font-bold text-white tracking-widest uppercase flex items-baseline gap-1">
-               LeadGen <span className="text-gold-400 text-sm italic font-light tracking-[0.2em] relative top-[-2px]">Pro</span>
-             </h1>
-             <div className="flex items-center gap-2 text-[9px] uppercase tracking-[0.3em] text-slate-500 font-bold">
-               <span className="w-1.5 h-1.5 rounded-full bg-gold-500 shadow-[0_0_8px_rgba(212,175,55,0.5)]"></span>
-               Core_Protocol_Active
-             </div>
-           </div>
-        </div>
+          <nav className="fixed top-0 left-0 w-full h-20 px-5 sm:px-8 flex justify-between items-center z-50 bg-[#0a0800]/85 backdrop-blur-xl border-b border-white/10">
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => setSidebarOpen((prev) => !prev)}
+                className="h-10 w-10 rounded-xl border border-white/10 bg-white/5 flex items-center justify-center text-slate-200 hover:text-gold-400 hover:border-gold-400/40 hover:bg-gold-500/10 transition-colors"
+                title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+                aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+              >
+                {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+              </button>
+              <div className="h-10 w-10 bg-gradient-to-br from-gold-400 to-amber-600 rounded-xl flex items-center justify-center shadow-[0_0_25px_rgba(212,175,55,0.3)]">
+                <Activity className="w-6 h-6 text-white" />
+              </div>
+              <div>
+                <h1 className="text-lg sm:text-xl font-bold text-white tracking-widest uppercase flex items-baseline gap-1">
+                  LeadGen <span className="text-gold-400 text-sm italic font-light tracking-[0.2em] relative top-[-2px]">Pro</span>
+                </h1>
+                <div className="flex items-center gap-2 text-[9px] uppercase tracking-[0.25em] text-slate-400 font-bold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+                  {subdomainSection ? window.location.hostname : 'Core_Protocol_Active'}
+                </div>
+              </div>
+            </div>
 
+            <div className="flex items-center gap-3">
+              <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl border border-white/10 bg-white/[0.04]">
+                <ShieldCheck className={cn('w-4 h-4', officeRole === 'super_admin' ? 'text-gold-400' : 'text-cyan-400')} />
+                <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-white">
+                  {officeRole === 'super_admin' ? 'Super Admin' : officeRole || 'Member'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleOfficeLogout()}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 hover:text-white text-xs font-mono font-bold uppercase tracking-wider transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sign Out</span>
+              </button>
+            </div>
           </nav>
         </>
       )}
@@ -2236,41 +2291,50 @@ export default function App() {
       {isOfficePath && officeAuthed && (
         <>
           {/* Primary Command Viewport */}
-          <main className="pt-28 pb-20 relative z-10 min-h-screen flex">
-        <Sidebar
-          active={activeSection}
-          onSelect={setActiveSection}
-          collapsed={collapsed}
-          onToggleCollapse={() => setCollapsed(!collapsed)}
-          role={officeRole}
-          allowedSections={officeAllowedSections}
-        />
-        <div
-          className={cn(
-            'flex-1 min-w-0 relative min-h-screen px-8 pt-20 pb-20 transition-all duration-300',
-            collapsed ? 'ml-16' : 'ml-72',
-          )}
-        >
-          <div className="flex-1 min-h-screen w-full">
-            {/* Keep-Alive: every section stays mounted; inactive sections are hidden
-                with display: none instead of unmounting, so form/scroll state persists. */}
-            {SECTION_IDS.map((id) => (
-              <div
-                key={id}
-                className={cn(
-                  'w-full flex-1 min-w-0',
-                  activeSection === id ? '' : 'hidden',
-                )}
-              >
-                <SectionView
-                  id={id}
-                  role={officeRole}
-                  allowedSections={officeAllowedSections}
-                />
-              </div>
-            ))}
-          </div>
-        </div>
+          <main className="pt-20 pb-16 relative z-10 min-h-screen flex">
+            <Sidebar
+              active={activeSection}
+              onSelect={setActiveSection}
+              open={sidebarOpen}
+              onToggle={() => setSidebarOpen((prev) => !prev)}
+              role={officeRole}
+              allowedSections={effectiveAllowedSections}
+              lockedSection={subdomainSection}
+            />
+            <div
+              className={cn(
+                'flex-1 min-w-0 relative min-h-screen px-5 sm:px-8 py-6 transition-all duration-300',
+                sidebarOpen ? 'lg:ml-72' : 'ml-0',
+              )}
+            >
+              {!subdomainAuthorized ? (
+                <div className="max-w-md mx-auto mt-20 p-6 rounded-2xl border border-rose-500/30 bg-rose-500/10 text-center">
+                  <LockKeyhole className="w-8 h-8 text-rose-400 mx-auto mb-3" />
+                  <h2 className="text-lg font-bold text-white">Access Restricted</h2>
+                  <p className="text-xs text-slate-300 mt-2">
+                    Your account role does not have permission to open this workspace subdomain.
+                  </p>
+                </div>
+              ) : (
+                <div className="flex-1 min-h-screen w-full">
+                  {(subdomainSection ? [subdomainSection] : effectiveAllowedSections).map((id) => (
+                    <div
+                      key={id}
+                      className={cn(
+                        'w-full flex-1 min-w-0',
+                        activeSection === id ? '' : 'hidden',
+                      )}
+                    >
+                      <SectionView
+                        id={id}
+                        role={officeRole}
+                        allowedSections={effectiveAllowedSections}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </main>
         </>
       )}

@@ -257,6 +257,10 @@ const OFFICE_CHAT_PROFILES: Record<string, { role: string; guidance: string }> =
     role: 'pricing analyst for Convention Rates vs Direct Rates',
     guidance: 'Verify confirmed exhibitors/sponsors/speakers from show links, price hotels distinguishing Convention Rates (including Sold Out, hosted, or discounted show blocks) vs Direct Rates, track distances, and check/reserve room availability via TBO and Travellanda.',
   },
+  'Sales Agent': {
+    role: 'B2B outreach and Mailshake campaign specialist',
+    guidance: 'Focus on exhibitor outreach sequencing, decision-maker targeting, warm reply triage, and Mailshake campaign readiness without sending emails automatically without explicit approval.',
+  },
   'Client Closer & Follow-Up': {
     role: 'client closing and follow-up specialist',
     guidance: 'Use only supplied Mailshake replies and warm exhibitor context to draft tailored follow-ups. Track TBO/Travellanda cancellation deadlines and SignNow status. Never send messages, sign documents, or submit bookings without explicit approval.',
@@ -502,7 +506,7 @@ function makeOfficeChatFallback(agentName: string, message: string, showContext:
     'AI Architect & Scout': 'I would first compare the proposal with the current agent workflow and project constraints, then present any profile changes for approval.',
     'Booking & Ops Agent': 'I would first verify the show dates, Con/TBO rates, and free-cancellation deadline, then prepare a draft for review without sending it.',
   };
-  return `I’m ready to help as the ${profile.role}. For “${task}”, ${nextSteps[agentName]} What source details or constraints should I use?`;
+  return `I’m ready to help as the ${profile.role}. For “${task}”, ${nextSteps[agentName] || 'I would inspect the current inputs, verify constraints, and outline the next actionable step.'} What source details or constraints should I use?`;
 }
 
 async function requestOfficeChatReply(

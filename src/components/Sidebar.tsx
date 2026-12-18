@@ -6,13 +6,11 @@ import {
   DollarSign,
   Users,
   Shield,
-  ChevronRight,
-  ChevronLeft,
-  Activity,
+  PanelLeftClose,
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 
-type SectionId =
+export type SectionId =
   | 'digitaloffice'
   | 'leadgen'
   | 'showops'
@@ -20,103 +18,260 @@ type SectionId =
   | 'agents'
   | 'superadmin';
 
-interface Section {
+interface SectionItem {
   id: SectionId;
   label: string;
+  subtitle: string;
+  subdomain: string;
+  group: 'workspace' | 'operations' | 'control';
   icon: React.ElementType;
+  iconColor: string;
+  activeBg: string;
+  activeBorder: string;
+  activeBar: string;
+  dotColor: string;
 }
 
-const SECTIONS: Section[] = [
-  { id: 'digitaloffice', label: 'Digital Office', icon: LayoutDashboard },
-  { id: 'leadgen', label: 'Radar & LeadGen', icon: Radar },
-  { id: 'showops', label: 'Show Operations', icon: Briefcase },
-  { id: 'pricing', label: 'Pricing & Rates', icon: DollarSign },
-  { id: 'agents', label: 'Agents & Skills', icon: Users },
-  { id: 'superadmin', label: 'Super Admin', icon: Shield },
+const SECTIONS: SectionItem[] = [
+  {
+    id: 'digitaloffice',
+    label: 'Digital Office',
+    subtitle: '2D / 3D Command Floor',
+    subdomain: 'office',
+    group: 'workspace',
+    icon: LayoutDashboard,
+    iconColor: 'text-amber-400',
+    activeBg: 'bg-amber-500/15',
+    activeBorder: 'border-amber-400/40',
+    activeBar: 'bg-amber-400',
+    dotColor: 'bg-amber-400 shadow-[0_0_8px_#fbbf24]',
+  },
+  {
+    id: 'leadgen',
+    label: 'Radar & LeadGen',
+    subtitle: 'Enrichment & Discovery',
+    subdomain: 'radar',
+    group: 'workspace',
+    icon: Radar,
+    iconColor: 'text-cyan-400',
+    activeBg: 'bg-cyan-500/15',
+    activeBorder: 'border-cyan-400/40',
+    activeBar: 'bg-cyan-400',
+    dotColor: 'bg-cyan-400 shadow-[0_0_8px_#22d3ee]',
+  },
+  {
+    id: 'showops',
+    label: 'Show Operations',
+    subtitle: 'Trade-Show Pipeline',
+    subdomain: 'ops',
+    group: 'operations',
+    icon: Briefcase,
+    iconColor: 'text-emerald-400',
+    activeBg: 'bg-emerald-500/15',
+    activeBorder: 'border-emerald-400/40',
+    activeBar: 'bg-emerald-400',
+    dotColor: 'bg-emerald-400 shadow-[0_0_8px_#34d399]',
+  },
+  {
+    id: 'pricing',
+    label: 'Pricing & Rates',
+    subtitle: 'Con vs Direct & TBO',
+    subdomain: 'pricing',
+    group: 'operations',
+    icon: DollarSign,
+    iconColor: 'text-violet-400',
+    activeBg: 'bg-violet-500/15',
+    activeBorder: 'border-violet-400/40',
+    activeBar: 'bg-violet-400',
+    dotColor: 'bg-violet-400 shadow-[0_0_8px_#a78bfa]',
+  },
+  {
+    id: 'agents',
+    label: 'Agents & Skills',
+    subtitle: '1-on-1 Agent Chat Hub',
+    subdomain: 'agents',
+    group: 'control',
+    icon: Users,
+    iconColor: 'text-sky-400',
+    activeBg: 'bg-sky-500/15',
+    activeBorder: 'border-sky-400/40',
+    activeBar: 'bg-sky-400',
+    dotColor: 'bg-sky-400 shadow-[0_0_8px_#38bdf8]',
+  },
+  {
+    id: 'superadmin',
+    label: 'Super Admin',
+    subtitle: 'Team & RBAC Access',
+    subdomain: 'admin',
+    group: 'control',
+    icon: Shield,
+    iconColor: 'text-rose-400',
+    activeBg: 'bg-rose-500/15',
+    activeBorder: 'border-rose-400/40',
+    activeBar: 'bg-rose-400',
+    dotColor: 'bg-rose-400 shadow-[0_0_8px_#fb7185]',
+  },
+];
+
+const GROUPS: Array<{ id: SectionItem['group']; label: string; accent: string }> = [
+  { id: 'workspace', label: 'Workspace', accent: 'text-amber-400/90' },
+  { id: 'operations', label: 'Operations', accent: 'text-emerald-400/90' },
+  { id: 'control', label: 'AI & Control', accent: 'text-sky-400/90' },
 ];
 
 interface SidebarProps {
   active: SectionId;
   onSelect: (id: SectionId) => void;
-  collapsed: boolean;
-  onToggleCollapse: () => void;
+  open: boolean;
+  onToggle: () => void;
   role?: string | null;
   allowedSections: SectionId[];
+  lockedSection?: SectionId | null;
 }
 
 export default function Sidebar({
   active,
   onSelect,
-  collapsed,
-  onToggleCollapse,
+  open,
+  onToggle,
   role,
   allowedSections,
+  lockedSection,
 }: SidebarProps) {
   const visibleSections = useMemo(() => {
-    if (role === 'super_admin') return SECTIONS;
-    return SECTIONS.filter((section) => allowedSections.includes(section.id));
-  }, [role, allowedSections]);
+    const permitted =
+      role === 'super_admin'
+        ? SECTIONS
+        : SECTIONS.filter(
+            (section) => section.id !== 'superadmin' && allowedSections.includes(section.id),
+          );
+    if (lockedSection) {
+      return permitted.filter((section) => section.id === lockedSection);
+    }
+    return permitted;
+  }, [role, allowedSections, lockedSection]);
+
+  const groupedSections = useMemo(
+    () =>
+      GROUPS.map((group) => ({
+        ...group,
+        items: visibleSections.filter((s) => s.group === group.id),
+      })).filter((g) => g.items.length > 0),
+    [visibleSections],
+  );
 
   return (
-    <aside
-      className={cn(
-        'fixed inset-y-0 left-0 z-40 flex flex-col transition-all duration-300 shrink-0',
-        collapsed ? 'w-16' : 'w-72',
+    <>
+      {open && (
+        <div
+          className="fixed inset-0 top-20 z-30 bg-black/60 backdrop-blur-sm lg:hidden"
+          onClick={onToggle}
+          aria-hidden="true"
+        />
       )}
-    >
-      <div className="flex items-center justify-between h-20 px-6 border-b border-white/5 bg-[#0a0800]/40 backdrop-blur shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="h-9 w-9 bg-gradient-to-br from-gold-400 to-amber-600 rounded-xl flex items-center justify-center shadow-[0_0_15px_rgba(212,175,55,0.3)]">
-            <Activity className="w-4.5 h-4.5 text-white" />
-          </div>
-          {!collapsed && (
-            <span className="text-xs font-bold text-white uppercase tracking-widest leading-none">QGStore</span>
-          )}
-        </div>
-        <button
-          onClick={onToggleCollapse}
-          className="p-2 text-slate-400 hover:text-white transition-colors rounded hover:bg-white/5 shrink-0"
-          aria-label="Collapse sidebar"
-        >
-          {collapsed ? (
-            <ChevronRight className="w-4 h-4" />
-          ) : (
-            <ChevronLeft className="w-4 h-4" />
-          )}
-        </button>
-      </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1 min-w-0">
-        {visibleSections.map((section) => {
-          const isActive = active === section.id;
-          const Icon = section.icon;
-          return (
-            <button
-              key={section.id}
-              onClick={() => onSelect(section.id)}
-              className={cn(
-                'flex items-center gap-3 px-4 py-3 rounded-xl text-[11px] font-mono font-bold uppercase tracking-tighter transition-all duration-200 min-w-0',
-                isActive
-                  ? 'bg-gold-500/10 border border-gold-500/20 text-gold-400 shadow-[0_0_15px_rgba(212,175,55,0.15)]'
-                  : 'text-slate-400 hover:bg-white/5 hover:text-white hover:border-white/10 border border-transparent',
-              )}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              {!collapsed && (
-                <span className="min-w-0 truncate">{section.label}</span>
-              )}
-              {isActive && !collapsed && (
-                <span className="ml-auto shrink-0 w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]" />
-              )}
-            </button>
-          );
-        })}
-        {role !== 'super_admin' && visibleSections.length === 0 && (
-          <div className="px-4 py-3 text-[10px] text-slate-500 font-mono uppercase tracking-widest">
-            No sections assigned
-          </div>
+      <aside
+        aria-label="Workspace navigation"
+        className={cn(
+          'fixed top-20 bottom-12 left-0 z-40 w-72 flex flex-col border-r border-white/10 bg-[#0b0904]/95 backdrop-blur-2xl shadow-[12px_0_40px_rgba(0,0,0,0.65)] transition-transform duration-300 ease-out',
+          open ? 'translate-x-0' : '-translate-x-full pointer-events-none',
         )}
-      </nav>
-    </aside>
+      >
+        <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-gradient-to-r from-amber-500/10 via-transparent to-transparent">
+          <div className="flex flex-col">
+            <span className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-gold-400">
+              Navigation Deck
+            </span>
+            <span className="text-[10px] text-slate-400 font-mono">
+              {lockedSection ? 'Isolated Subdomain Mode' : `${visibleSections.length} Active Modules`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onToggle}
+            className="p-1.5 rounded-lg border border-white/10 bg-white/5 text-slate-300 hover:text-white hover:border-gold-400/40 hover:bg-gold-500/10 transition-colors"
+            title="Hide sidebar"
+            aria-label="Hide sidebar"
+          >
+            <PanelLeftClose className="w-4 h-4" />
+          </button>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-4">
+          {groupedSections.map((group, groupIndex) => (
+            <div key={group.id}>
+              {groupIndex > 0 && (
+                <div className="my-3 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent" />
+              )}
+              <div className="px-3 mb-2 flex items-center justify-between">
+                <span className={cn('text-[10px] font-mono font-bold uppercase tracking-[0.2em]', group.accent)}>
+                  {group.label}
+                </span>
+                <span className="h-px flex-1 ml-3 bg-white/10" />
+              </div>
+              <div className="space-y-1.5">
+                {group.items.map((section) => {
+                  const isActive = active === section.id;
+                  const Icon = section.icon;
+                  return (
+                    <button
+                      key={section.id}
+                      type="button"
+                      onClick={() => onSelect(section.id)}
+                      className={cn(
+                        'group relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left border transition-all duration-200',
+                        isActive
+                          ? cn(section.activeBg, section.activeBorder, 'text-white shadow-lg')
+                          : 'bg-white/[0.02] border-transparent text-slate-300 hover:bg-white/[0.06] hover:border-white/10 hover:text-white',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'absolute left-0 top-2 bottom-2 w-1 rounded-r-full transition-opacity',
+                          section.activeBar,
+                          isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-40',
+                        )}
+                      />
+                      <span
+                        className={cn(
+                          'w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition-colors',
+                          isActive
+                            ? 'bg-black/50 border-white/15'
+                            : 'bg-black/30 border-white/5 group-hover:border-white/15',
+                        )}
+                      >
+                        <Icon className={cn('w-4 h-4', section.iconColor)} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11px] font-mono font-bold uppercase tracking-wide truncate">
+                          {section.label}
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate">{section.subtitle}</div>
+                      </div>
+                      {isActive && (
+                        <span className={cn('w-2 h-2 rounded-full shrink-0', section.dotColor)} />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+
+          {role !== 'super_admin' && visibleSections.length === 0 && (
+            <div className="mx-2 p-4 rounded-xl border border-rose-500/20 bg-rose-500/5 text-[11px] text-rose-300 font-mono">
+              No sections assigned to this account. Contact your Super Admin.
+            </div>
+          )}
+        </nav>
+
+        <div className="px-4 py-3 border-t border-white/10 bg-black/40 flex items-center justify-between text-[10px] font-mono text-slate-400">
+          <span className="uppercase tracking-wider">Scope</span>
+          <span className="text-gold-400 font-bold">
+            {lockedSection ? `${SECTIONS.find((s) => s.id === lockedSection)?.subdomain}.qgstore.shop` : 'qgstore.shop'}
+          </span>
+        </div>
+      </aside>
+    </>
   );
 }
