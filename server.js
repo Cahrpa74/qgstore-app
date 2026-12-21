@@ -3983,10 +3983,16 @@ async function startServer() {
     if (secretsMatch(username, officeConfig.username) && secretsMatch(password, officeConfig.password)) {
       const sessionToken = createOfficeSessionToken("super_admin", void 0, [...OFFICE_SECTIONS]);
       setOfficeSessionCookie(res, req, sessionToken);
-      return res.json({ authenticated: true, role: "super_admin", allowed_sections: [...OFFICE_SECTIONS] });
+      return res.json({
+        authenticated: true,
+        role: "super_admin",
+        allowed_sections: [...OFFICE_SECTIONS],
+        email: null,
+        name: "Super Admin"
+      });
     }
     if (officeSupabase) {
-      const { data: teamUser, error } = await officeSupabase.from("team_users").select("id, email, role, permissions, is_active, password_hash").eq("email", username.toLowerCase()).maybeSingle();
+      const { data: teamUser, error } = await officeSupabase.from("team_users").select("*").eq("email", username.toLowerCase()).maybeSingle();
       if (!error && teamUser && teamUser.is_active && teamUser.password_hash) {
         const [salt, hash] = String(teamUser.password_hash).split(".");
         if (salt && hash) {
@@ -3998,7 +4004,14 @@ async function startServer() {
               const sessionToken = createOfficeSessionToken(role, teamUser.id, allowed_sections);
               setOfficeSessionCookie(res, req, sessionToken);
               REVOKED_SESSIONS.delete(teamUser.id);
-              return res.json({ authenticated: true, role, allowed_sections, userId: teamUser.id });
+              return res.json({
+                authenticated: true,
+                role,
+                allowed_sections,
+                userId: teamUser.id,
+                email: teamUser.email ?? null,
+                name: teamUser.name ?? null
+              });
             }
           } catch {
           }
@@ -4027,17 +4040,26 @@ async function startServer() {
     res.setHeader("Set-Cookie", cookies);
     return res.status(204).end();
   });
-  app.get("/api/office/me", (req, res) => {
+  app.get("/api/office/me", async (req, res) => {
     res.set("Cache-Control", "no-store");
     const session = parseOfficeSession(req.headers.cookie);
     if (!session || isSessionRevoked(session)) {
       return res.json({ authenticated: false });
     }
+    let email = null;
+    let name = session.userId ? null : "Super Admin";
+    if (session.userId && officeSupabase) {
+      const { data: row } = await officeSupabase.from("team_users").select("*").eq("id", session.userId).maybeSingle();
+      email = row?.email ?? null;
+      name = row?.name ?? null;
+    }
     return res.json({
       authenticated: true,
       role: session.role,
       userId: session.userId,
-      allowed_sections: session.allowed_sections
+      allowed_sections: session.allowed_sections,
+      email,
+      name
     });
   });
   function setOfficeSessionCookie(res, req, sessionToken) {

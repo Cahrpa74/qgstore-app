@@ -4092,14 +4092,20 @@ async function startServer() {
     ) {
       const sessionToken = createOfficeSessionToken('super_admin', undefined, [...OFFICE_SECTIONS]);
       setOfficeSessionCookie(res, req, sessionToken);
-      return res.json({ authenticated: true, role: 'super_admin', allowed_sections: [...OFFICE_SECTIONS] });
+      return res.json({
+        authenticated: true,
+        role: 'super_admin',
+        allowed_sections: [...OFFICE_SECTIONS],
+        email: null,
+        name: 'Super Admin',
+      });
     }
 
     // Active team user via Supabase with salted scryptSync password hash.
     if (officeSupabase) {
       const { data: teamUser, error } = await officeSupabase
         .from('team_users')
-        .select('id, email, role, permissions, is_active, password_hash')
+        .select('*')
         .eq('email', username.toLowerCase())
         .maybeSingle();
       if (!error && teamUser && teamUser.is_active && teamUser.password_hash) {
@@ -4113,7 +4119,14 @@ async function startServer() {
               const sessionToken = createOfficeSessionToken(role, teamUser.id, allowed_sections);
               setOfficeSessionCookie(res, req, sessionToken);
               REVOKED_SESSIONS.delete(teamUser.id);
-              return res.json({ authenticated: true, role, allowed_sections, userId: teamUser.id });
+              return res.json({
+                authenticated: true,
+                role,
+                allowed_sections,
+                userId: teamUser.id,
+                email: teamUser.email ?? null,
+                name: teamUser.name ?? null,
+              });
             }
           } catch {
             // Invalid hash format or scrypt failure: fall through to 401.
@@ -4148,17 +4161,30 @@ async function startServer() {
     return res.status(204).end();
   });
 
-  app.get('/api/office/me', (req, res) => {
+  app.get('/api/office/me', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const session = parseOfficeSession(req.headers.cookie);
     if (!session || isSessionRevoked(session)) {
       return res.json({ authenticated: false });
+    }
+    let email: string | null = null;
+    let name: string | null = session.userId ? null : 'Super Admin';
+    if (session.userId && officeSupabase) {
+      const { data: row } = await officeSupabase
+        .from('team_users')
+        .select('*')
+        .eq('id', session.userId)
+        .maybeSingle();
+      email = row?.email ?? null;
+      name = row?.name ?? null;
     }
     return res.json({
       authenticated: true,
       role: session.role,
       userId: session.userId,
       allowed_sections: session.allowed_sections,
+      email,
+      name,
     });
   });
 

@@ -142,13 +142,13 @@ export default function Sidebar({
 
   const isProduction = useMemo(() => {
     const host = window.location.hostname.toLowerCase();
-    const parts = host.split('.');
-    return parts.length >= 3 && parts.slice(-2).join('.') === 'qgstore.shop';
+    return host === 'qgstore.shop' || host === 'www.qgstore.shop' || host.endsWith('.qgstore.shop');
   }, []);
 
   const currentSubdomain = useMemo(() => {
     const host = window.location.hostname.toLowerCase();
     const parts = host.split('.');
+    if (host === 'qgstore.shop' || host === 'www.qgstore.shop') return '';
     return parts.length >= 3 ? parts[0] : '';
   }, []);
 

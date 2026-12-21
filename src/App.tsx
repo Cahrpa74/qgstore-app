@@ -2041,6 +2041,8 @@ export default function App() {
   const [officeRole, setOfficeRole] = useState<string>('');
   const [officeAllowedSections, setOfficeAllowedSections] = useState<SectionId[]>([]);
   const [officeUserId, setOfficeUserId] = useState<string | null>(null);
+  const [officeUserEmail, setOfficeUserEmail] = useState<string | null>(null);
+  const [officeUserName, setOfficeUserName] = useState<string | null>(null);
   const [officeLoginError, setOfficeLoginError] = useState('');
   const [officeLoginBusy, setOfficeLoginBusy] = useState(false);
   const [loginUsername, setLoginUsername] = useState('');
@@ -2065,6 +2067,8 @@ export default function App() {
           setOfficeRole(typeof payload.role === 'string' ? payload.role : '');
           setOfficeAllowedSections(mapBackendToFrontendSections(payload.allowed_sections));
           setOfficeUserId(typeof payload.userId === 'string' ? payload.userId : null);
+          setOfficeUserEmail(typeof payload.email === 'string' ? payload.email : null);
+          setOfficeUserName(typeof payload.name === 'string' ? payload.name : null);
         }
       } catch {
         if (active) setOfficeAuthed(false);
@@ -2116,6 +2120,8 @@ export default function App() {
       setOfficeRole(typeof payload.role === 'string' ? payload.role : '');
       setOfficeAllowedSections(mapBackendToFrontendSections(payload.allowed_sections));
       setOfficeUserId(typeof payload.userId === 'string' ? payload.userId : null);
+      setOfficeUserEmail(typeof payload.email === 'string' ? payload.email : null);
+      setOfficeUserName(typeof payload.name === 'string' ? payload.name : null);
       setLoginUsername('');
       setLoginPassword('');
     } catch (error) {
@@ -2140,6 +2146,8 @@ export default function App() {
     setOfficeRole('');
     setOfficeAllowedSections([]);
     setOfficeUserId(null);
+    setOfficeUserEmail(null);
+    setOfficeUserName(null);
     setLoginUsername('');
     setLoginPassword('');
     setOfficeLoginError('');
@@ -2278,8 +2286,8 @@ export default function App() {
                 <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-white">
                   {officeRole === 'super_admin' ? 'Super Admin' : officeRole || 'Member'}
                 </span>
-                {officeUserId && (
-                  <span className="text-[10px] text-slate-400 font-mono uppercase tracking-wider opacity-80">· {officeUserId}</span>
+                {(officeUserEmail || officeUserName) && (
+                  <span className="text-[10px] text-slate-400 font-mono uppercase tracking-wider opacity-80">· {officeUserEmail || officeUserName}</span>
                 )}
               </div>
               <button

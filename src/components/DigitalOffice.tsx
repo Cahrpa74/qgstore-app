@@ -886,10 +886,14 @@ export default function DigitalOffice() {
     );
     let frame = 0;
     let lastFrame = 0;
-    let width = Math.max(320, container.clientWidth);
+    const FALLBACK_WIDTH = 960;
+    const FALLBACK_HEIGHT = 520;
+    let width = container.clientWidth > 0 ? Math.max(320, container.clientWidth) : FALLBACK_WIDTH;
 
     const resizeCanvas = () => {
-      width = Math.max(320, container.clientWidth);
+      // Hidden (Keep-Alive) containers report 0 width; use fallback until visible.
+      width = container.clientWidth > 0 ? Math.max(320, container.clientWidth) : FALLBACK_WIDTH;
+      if (!width) width = Math.round(FALLBACK_HEIGHT * (SCENE_WIDTH / SCENE_HEIGHT));
       const ratio = window.devicePixelRatio || 1;
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(width * (SCENE_HEIGHT / SCENE_WIDTH) * ratio);
