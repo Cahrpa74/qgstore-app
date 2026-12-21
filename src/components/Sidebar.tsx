@@ -7,6 +7,7 @@ import {
   Users,
   Shield,
   PanelLeftClose,
+  ExternalLink,
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 
@@ -36,7 +37,7 @@ const SECTIONS: SectionItem[] = [
   {
     id: 'digitaloffice',
     label: 'Digital Office',
-    subtitle: '2D / 3D Command Floor',
+    subtitle: '2D / 3D Villa Floor',
     subdomain: 'office',
     group: 'workspace',
     icon: LayoutDashboard,
@@ -49,7 +50,7 @@ const SECTIONS: SectionItem[] = [
   {
     id: 'leadgen',
     label: 'Radar & LeadGen',
-    subtitle: 'Enrichment & Discovery',
+    subtitle: 'Waterfall & Speaker Mode',
     subdomain: 'radar',
     group: 'workspace',
     icon: Radar,
@@ -126,7 +127,6 @@ interface SidebarProps {
   onToggle: () => void;
   role?: string | null;
   allowedSections: SectionId[];
-  lockedSection?: SectionId | null;
 }
 
 export default function Sidebar({
@@ -136,7 +136,6 @@ export default function Sidebar({
   onToggle,
   role,
   allowedSections,
-  lockedSection,
 }: SidebarProps) {
   const [showOpsVisible, setShowOpsVisible] = useState(true);
 
@@ -152,9 +151,25 @@ export default function Sidebar({
     return parts.length >= 3 ? parts[0] : '';
   }, []);
 
-  const handleSectionSelect = (section: SectionItem) => {
+  const openSectionInNewTab = (section: SectionItem) => {
+    const targetUrl = isProduction
+      ? `https://${section.subdomain}.qgstore.shop`
+      : window.location.href;
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleSectionSelect = (section: SectionItem, event?: React.MouseEvent) => {
     if (isProduction && section.subdomain !== currentSubdomain) {
-      window.location.assign(`https://${section.subdomain}.qgstore.shop`);
+      const targetUrl = `https://${section.subdomain}.qgstore.shop`;
+      if (window.__qgLiveScreenActive || event?.ctrlKey || event?.metaKey || event?.shiftKey) {
+        window.open(targetUrl, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      window.location.assign(targetUrl);
+      return;
+    }
+    if (event?.ctrlKey || event?.metaKey || event?.shiftKey) {
+      openSectionInNewTab(section);
       return;
     }
     onSelect(section.id);
@@ -241,7 +256,7 @@ export default function Sidebar({
                     <button
                       key={section.id}
                       type="button"
-                      onClick={() => handleSectionSelect(section)}
+                      onClick={(event) => handleSectionSelect(section, event)}
                       className={cn(
                         'group relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left border transition-all duration-200',
                         isActive
@@ -249,13 +264,6 @@ export default function Sidebar({
                           : 'bg-white/[0.02] border-transparent text-slate-300 hover:bg-white/[0.06] hover:border-white/10 hover:text-white',
                       )}
                     >
-                      <span
-                        className={cn(
-                          'absolute left-0 top-2 bottom-2 w-1 rounded-r-full transition-opacity',
-                          section.activeBar,
-                          isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-40',
-                        )}
-                      />
                       <span
                         className={cn(
                           'w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition-colors',
@@ -272,6 +280,26 @@ export default function Sidebar({
                         </div>
                         <div className="text-[10px] text-slate-400 truncate">{section.subtitle}</div>
                       </div>
+                      <span
+                        role="link"
+                        tabIndex={0}
+                        title={`Open ${section.label} in new tab`}
+                        aria-label={`Open ${section.label} in new tab`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openSectionInNewTab(section);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            openSectionInNewTab(section);
+                          }
+                        }}
+                        className="p-1 rounded-md text-slate-500 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-gold-300 hover:bg-white/10 transition-all shrink-0"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </span>
                       {isActive && (
                         <span className={cn('w-2 h-2 rounded-full shrink-0', section.dotColor)} />
                       )}

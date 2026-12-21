@@ -1,4 +1,11 @@
-import { ApiTierMode, BatchContextResponse, BatchResponseMeta, LeadGenResult } from "../types";
+import {
+  ApiTierMode,
+  BatchContextResponse,
+  BatchResponseMeta,
+  LeadGenResult,
+  SpeakerInput,
+  WaterfallProviderStatus,
+} from "../types";
 
 export class LeadGenApiError extends Error {
   status: number;
@@ -33,6 +40,29 @@ export interface BatchLeadGenResponse {
 }
 
 export const leadGenService = {
+  async getProviderStatus(): Promise<WaterfallProviderStatus> {
+    try {
+      const response = await fetch("/api/leads/providers", { cache: "no-store" });
+      if (!response.ok) throw new Error("Provider status unavailable");
+      const data = await response.json();
+      return {
+        googleGrounding: Boolean(data?.googleGrounding),
+        apollo: Boolean(data?.apollo),
+        snov: Boolean(data?.snov),
+        quickEnrich: Boolean(data?.quickEnrich),
+        dnsMx: data?.dnsMx !== false,
+      };
+    } catch {
+      return {
+        googleGrounding: false,
+        apollo: false,
+        snov: false,
+        quickEnrich: false,
+        dnsMx: true,
+      };
+    }
+  },
+
   async analyzeBatchContext(
     sampleTargets: string[],
     roles: string[],
@@ -59,40 +89,6 @@ export const leadGenService = {
     }
   },
 
-  async findLeads(
-    company: string,
-    domain: string,
-    roles: string[],
-    mode: ApiTierMode = "auto",
-    batchIndustry = ""
-  ): Promise<LeadGenResult> {
-    const response = await fetch("/api/leads", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ company, domain, roles, mode, batchIndustry }),
-    });
-
-    const data = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      const message =
-        typeof data?.error === "string" && data.error
-          ? data.error
-          : `Request failed with status ${response.status}`;
-      throw new LeadGenApiError(
-        message,
-        response.status,
-        data?.code,
-        Boolean(data?.isQuotaExhausted),
-        typeof data?.retryAfterSeconds === "number" ? data.retryAfterSeconds : undefined
-      );
-    }
-
-    return data as LeadGenResult;
-  },
-
   async findLeadsBatch(
     targets: TargetInput[],
     roles: string[],
@@ -114,6 +110,41 @@ export const leadGenService = {
         typeof data?.error === "string" && data.error
           ? data.error
           : `Request failed with status ${response.status}`;
+      throw new LeadGenApiError(
+        message,
+        response.status,
+        data?.code,
+        Boolean(data?.isQuotaExhausted),
+        typeof data?.retryAfterSeconds === "number" ? data.retryAfterSeconds : undefined
+      );
+    }
+
+    return {
+      results: Array.isArray(data?.results) ? (data.results as LeadGenResult[]) : [],
+      meta: data?.meta as BatchResponseMeta | undefined,
+    };
+  },
+
+  async discoverSpeakersBatch(
+    speakers: SpeakerInput[],
+    eventContext = "",
+    mode: ApiTierMode = "auto"
+  ): Promise<BatchLeadGenResponse> {
+    const response = await fetch("/api/leads/speakers", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ speakers, eventContext, mode }),
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      const message =
+        typeof data?.error === "string" && data.error
+          ? data.error
+          : `Speaker discovery failed with status ${response.status}`;
       throw new LeadGenApiError(
         message,
         response.status,

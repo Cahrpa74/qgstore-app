@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, FormEvent, ReactNode } from 'react';
-import { Activity, AlertTriangle, CalendarDays, Check, Coffee, Copy, FileUp, Link, LockKeyhole, LogOut, MapPin, Monitor, Plus, Radio, RefreshCw, RotateCcw, Send, Sofa, Sprout, Trash2, Volume2, VolumeX, Wifi, WifiOff, X } from 'lucide-react';
+import type { FormEvent, ReactNode } from 'react';
+import { Activity, Check, Coffee, Copy, LockKeyhole, LogOut, Monitor, Radio, RefreshCw, RotateCcw, Send, Sofa, Sprout, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react';
 import './DigitalOffice.css';
 
 type AgentName =
@@ -40,56 +40,16 @@ interface AgentChatMessage {
   provider?: 'gemini' | 'groq' | 'fallback';
 }
 
-interface OfficeShow {
-  id: string;
-  show_name: string;
-  venue: string | null;
-  city: string | null;
-  start_date: string | null;
-  end_date: string | null;
-  cancellation_deadline: string | null;
-  cancellation_provider: 'TBO' | 'Travellanda' | null;
-  hotel_name: string | null;
-  hotel_address: string | null;
-  hotel_rating: string | null;
-  hotel_distance: string | null;
-  con_rate: number | null;
-  tbo_rate: number | null;
-  exclusive_rate: number | null;
-  regular_rate: number | null;
-  nights: number | null;
-  pricing_status: string;
-  mailshake_status: string;
-  mailshake_campaign_id: string | null;
-  mailshake_copy: string | null;
-  signnow_link: string | null;
-  signnow_status: string | null;
-  days_until_show: number | null;
-  days_until_cancellation: number | null;
-  urgency: 'critical' | 'warning' | 'normal';
-  is_unworked: boolean;
-}
-
-interface OfficeIntegrationFlags {
-  gmail: boolean;
-  outlook: boolean;
-  mailshake: boolean;
-  signnow: boolean;
-}
-
-interface OfficeSyncWarning {
-  source: string;
-  reason: string;
-}
-
-type ShowFilter = 'all' | 'unworked' | 'alarm' | 'cancellation' | 'mailshake';
-
 const SCENE_WIDTH = 1600;
 const SCENE_HEIGHT = 720;
 const DigitalOffice3D = lazy(() => import('./DigitalOffice3D'));
-const DESK_XS = [200, 500, 800, 1100, 1400, 350, 650, 950, 1250];
-const DESK_YS = [84, 84, 84, 84, 84, 279, 279, 279, 279];
-const LOUNGE_XS = [130, 240, 350, 460, 570, 1000, 1110, 1210, 1440];
+// Mapped strictly by AGENT_NAMES index across partitioned Villa rooms:
+// 0: App Builder, 1: Security & Deploy, 2: UI & 3D Designer, 3: AI Architect & Scout,
+// 4: LeadGen & Verify, 5: Locator, 6: Pricing, 7: Sales Agent, 8: Client Closer & Follow-Up
+const DESK_XS = [625, 165, 800, 975, 1170, 365, 1280, 1340, 1500];
+const DESK_YS = [110, 445, 110, 110, 110, 445, 445, 110, 110];
+const LOUNGE_XS = [590, 645, 700, 755, 810, 865, 920, 975, 1020];
+const LOUNGE_Y = 540;
 const AGENT_NAMES: AgentName[] = [
   'App Builder',
   'Security & Deploy',
@@ -197,18 +157,6 @@ const ORDER_PRESETS: Record<AgentName, Array<{ label: string; order: string }>> 
     { label: 'Closing checklist', order: 'Prepare a closing checklist for the matched show, including Mailshake status, hotel rate, TBO/Travellanda cancellation deadline, and SignNow status.' },
     { label: 'Prepare booking', order: 'Prepare a client-ready booking follow-up and identify the SignNow link and cancellation cutoff for review. Do not send, sign, or book.' },
   ],
-};
-
-const AGENT_BADGES: Record<AgentName, string> = {
-  'App Builder': 'APP',
-  'Security & Deploy': 'SEC',
-  'UI & 3D Designer': '3D',
-  'AI Architect & Scout': 'AI',
-  'LeadGen & Verify': 'LV',
-  'Locator': 'OPS',
-  'Pricing': 'RATE',
-  'Sales Agent': 'LEAD',
-  'Client Closer & Follow-Up': 'CLOSE',
 };
 
 const AGENT_TEAMS: Record<AgentName, 'Tech' | 'Operations' | 'Sales'> = {
@@ -364,48 +312,150 @@ function drawPlant(ctx: CanvasRenderingContext2D, x: number, y: number, scale = 
   ctx.fillRect(x + 12 * scale, y - 22 * scale, 4 * scale, 3 * scale);
 }
 
+function drawVillaRoom(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  title: string,
+  accent: string,
+  doorX: number,
+  doorW: number,
+  doorEdge: 'bottom' | 'top' | 'none',
+) {
+  ctx.fillStyle = 'rgba(13, 18, 26, 0.72)';
+  roundedRect(ctx, x, y, w, h, 8);
+  ctx.fill();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  roundedRect(ctx, x, y, w, h, 8);
+  ctx.stroke();
+
+  // Draw walkable doorway cutout
+  if (doorEdge === 'bottom') {
+    ctx.fillStyle = '#19222c';
+    ctx.fillRect(doorX, y + h - 3, doorW, 6);
+  } else if (doorEdge === 'top') {
+    ctx.fillStyle = '#19222c';
+    ctx.fillRect(doorX, y - 3, doorW, 6);
+  }
+
+  ctx.fillStyle = 'rgba(10, 13, 20, 0.92)';
+  ctx.fillRect(x + 12, y + 8, Math.min(w - 24, title.length * 7.5 + 22), 19);
+  ctx.fillStyle = accent;
+  ctx.font = 'bold 10px monospace';
+  ctx.fillText(title, x + 22, y + 21);
+}
+
 function drawScene(ctx: CanvasRenderingContext2D, agents: AgentState[], positions: Map<AgentName, { x: number; y: number }>, time: number) {
   ctx.clearRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
-  ctx.fillStyle = '#111923';
+  ctx.fillStyle = '#0d1118';
   ctx.fillRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
 
   const floor = ctx.createLinearGradient(0, 55, 0, SCENE_HEIGHT);
-  floor.addColorStop(0, '#202d37');
-  floor.addColorStop(1, '#17232c');
+  floor.addColorStop(0, '#181f29');
+  floor.addColorStop(1, '#121821');
   ctx.fillStyle = floor;
   ctx.fillRect(0, 55, SCENE_WIDTH, SCENE_HEIGHT - 55);
 
-  ctx.fillStyle = '#0c121a';
+  // Header bar
+  ctx.fillStyle = '#0a0d12';
   ctx.fillRect(0, 0, SCENE_WIDTH, 56);
-  ctx.fillStyle = '#283945';
-  ctx.fillRect(0, 54, SCENE_WIDTH, 4);
-  ctx.fillStyle = '#101a22';
-  ctx.fillRect(28, 17, 205, 20);
+  ctx.fillStyle = '#d4af37';
+  ctx.fillRect(0, 54, SCENE_WIDTH, 2);
   ctx.fillStyle = '#5ee4c3';
-  ctx.fillRect(40, 25, 5, 5);
+  ctx.fillRect(34, 25, 5, 5);
   ctx.font = 'bold 12px monospace';
-  ctx.fillText('QG / DIGITAL OPERATIONS', 56, 30);
+  ctx.fillStyle = '#f3d37d';
+  ctx.fillText('QGSTORE · EXECUTIVE VILLA FLOORPLAN', 48, 30);
   ctx.font = '10px monospace';
-  ctx.fillStyle = '#80959b';
+  ctx.fillStyle = '#8b95a5';
   ctx.textAlign = 'right';
-  ctx.fillText('NIGHT SHIFT · 09 AGENTS', SCENE_WIDTH - 34, 30);
+  ctx.fillText('CEO SUITE · 4 SPECIALIST ROOMS · 9 AGENTS', SCENE_WIDTH - 34, 30);
   ctx.textAlign = 'left';
 
-  for (let x = 0; x < SCENE_WIDTH; x += 56) {
-    for (let y = 60; y < SCENE_HEIGHT; y += 52) {
-      ctx.fillStyle = ((x / 56 + y / 52) % 2 === 0) ? 'rgba(130, 170, 172, 0.035)' : 'rgba(3, 10, 15, 0.08)';
-      ctx.fillRect(x, y, 54, 50);
-      ctx.fillStyle = 'rgba(171, 209, 195, 0.035)';
-      ctx.fillRect(x + 2, y + 2, 1, 1);
-    }
-  }
-
-  ctx.strokeStyle = 'rgba(106, 154, 153, 0.14)';
-  ctx.setLineDash([6, 8]);
-  ctx.lineWidth = 1;
-  ctx.strokeRect(46, 74, 1508, 622);
+  // Grand Promenade runner (walkable East-West corridor)
+  ctx.fillStyle = 'rgba(212, 175, 55, 0.05)';
+  ctx.fillRect(36, 304, SCENE_WIDTH - 72, 92);
+  ctx.strokeStyle = 'rgba(212, 175, 55, 0.2)';
+  ctx.setLineDash([8, 8]);
+  ctx.strokeRect(36, 304, SCENE_WIDTH - 72, 92);
   ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(212, 175, 55, 0.55)';
+  ctx.font = 'bold 9px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('GRAND PROMENADE · WALKABLE ACCESS TO ALL ROOMS', SCENE_WIDTH / 2, 353);
+  ctx.textAlign = 'left';
 
+  // Partitioned Villa Rooms (North Wing)
+  drawVillaRoom(ctx, 36, 70, 470, 232, 'CEO & CO-FOUNDER SUITE', 'rgba(212, 175, 55, 0.72)', 226, 90, 'bottom');
+  drawVillaRoom(ctx, 526, 70, 548, 232, 'ENGINEERING & UI ROOM', 'rgba(139, 92, 246, 0.62)', 755, 90, 'bottom');
+  drawVillaRoom(ctx, 1094, 70, 470, 232, 'GROWTH & SALES ROOM', 'rgba(16, 185, 129, 0.62)', 1285, 90, 'bottom');
+
+  // Partitioned Villa Rooms (South Wing)
+  drawVillaRoom(ctx, 36, 400, 470, 294, 'OPS & SECURITY ROOM', 'rgba(56, 178, 172, 0.62)', 226, 90, 'top');
+  drawVillaRoom(ctx, 526, 400, 548, 294, 'EXECUTIVE ATRIUM LOUNGE', 'rgba(212, 175, 55, 0.38)', 0, 0, 'none');
+  drawVillaRoom(ctx, 1094, 400, 470, 294, 'FINANCE & PRICING ROOM', 'rgba(236, 72, 153, 0.62)', 1285, 90, 'top');
+
+  // CEO Suite Dual Desk + Mahmoud & Amira
+  ctx.fillStyle = '#2d2016';
+  roundedRect(ctx, 130, 148, 270, 74, 8);
+  ctx.fill();
+  ctx.strokeStyle = '#d4af37';
+  ctx.lineWidth = 2;
+  roundedRect(ctx, 130, 148, 270, 74, 8);
+  ctx.stroke();
+  // Front gold nameplate
+  ctx.fillStyle = '#0e0b06';
+  ctx.fillRect(160, 200, 210, 18);
+  ctx.fillStyle = '#f5d77f';
+  ctx.font = 'bold 8px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('MAHMOUD (CEO) · AMIRA (CO-FOUNDER)', 265, 212);
+  ctx.textAlign = 'left';
+
+  // Mahmoud avatar (obsidian suit + gold tie)
+  ctx.fillStyle = '#12151d';
+  ctx.fillRect(194, 114, 24, 26);
+  ctx.fillStyle = '#d4af37';
+  ctx.fillRect(204, 116, 4, 18);
+  ctx.fillStyle = '#d9a47e';
+  ctx.fillRect(198, 98, 16, 16);
+  ctx.fillStyle = '#181414';
+  ctx.fillRect(197, 94, 18, 6);
+
+  // Amira avatar (deep-plum blazer + rose-gold accent)
+  ctx.fillStyle = '#2a1d35';
+  ctx.fillRect(310, 114, 24, 26);
+  ctx.fillStyle = '#e6b39a';
+  ctx.fillRect(320, 116, 4, 18);
+  ctx.fillStyle = '#e6b695';
+  ctx.fillRect(314, 98, 16, 16);
+  ctx.fillStyle = '#231817';
+  ctx.fillRect(312, 94, 20, 12);
+
+  // Plush lounge seating inside CEO suite
+  ctx.fillStyle = '#2d251e';
+  roundedRect(ctx, 84, 246, 56, 30, 6);
+  ctx.fill();
+  roundedRect(ctx, 162, 246, 56, 30, 6);
+  ctx.fill();
+
+  // Atrium sofa & coffee bar
+  ctx.fillStyle = '#2c3442';
+  roundedRect(ctx, 680, 608, 220, 44, 8);
+  ctx.fill();
+  ctx.fillStyle = '#d4af37';
+  ctx.fillRect(720, 578, 140, 16);
+  ctx.fillStyle = '#3a281c';
+  roundedRect(ctx, 975, 594, 72, 68, 6);
+  ctx.fill();
+  drawPlant(ctx, 562, 646, 0.95);
+  drawPlant(ctx, 1495, 640, 1.0);
+  drawPlant(ctx, 76, 650, 0.95);
+
+  // Render 9 agent desks inside their assigned rooms
   agents.forEach((agent, index) => {
     const x = DESK_XS[index];
     const y = DESK_YS[index];
@@ -413,216 +463,103 @@ function drawScene(ctx: CanvasRenderingContext2D, agents: AgentState[], position
     const error = agent.status === 'error';
     const pulse = 0.45 + (Math.sin(time / 190) + 1) * 0.2;
 
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-    roundedRect(ctx, x - 112, y + 15, 224, 122, 8);
-    ctx.fill();
-
     if (error) {
       ctx.strokeStyle = `rgba(255, 91, 94, ${pulse})`;
       ctx.lineWidth = 2;
-      roundedRect(ctx, x - 118, y + 9, 236, 133, 10);
+      roundedRect(ctx, x - 74, y + 6, 148, 90, 8);
       ctx.stroke();
     }
 
-    ctx.fillStyle = '#35434b';
-    roundedRect(ctx, x - 106, y + 9, 212, 112, 7);
+    ctx.fillStyle = '#252d39';
+    roundedRect(ctx, x - 68, y + 10, 136, 82, 6);
     ctx.fill();
-    ctx.fillStyle = '#526069';
-    ctx.fillRect(x - 104, y + 13, 208, 4);
-    ctx.fillStyle = '#3d4d55';
-    ctx.fillRect(x - 95, y + 119, 190, 8);
-    ctx.fillStyle = '#25333b';
-    ctx.fillRect(x - 42, y + 126, 84, 11);
+    ctx.strokeStyle = 'rgba(212, 175, 55, 0.35)';
+    ctx.lineWidth = 1;
+    roundedRect(ctx, x - 68, y + 10, 136, 82, 6);
+    ctx.stroke();
 
-    if (working) {
-      ctx.shadowColor = error ? '#ff5b5e' : '#48dfbd';
-      ctx.shadowBlur = error ? 14 + pulse * 8 : 18;
-    }
-    ctx.fillStyle = '#0b151d';
-    roundedRect(ctx, x - 48, y + 20, 96, 59, 5);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = error ? '#6d3034' : working ? '#0e463f' : '#25333a';
-    roundedRect(ctx, x - 43, y + 25, 86, 49, 3);
+    ctx.fillStyle = error ? '#6d3034' : working ? '#0e463f' : '#1b2430';
+    roundedRect(ctx, x - 34, y + 18, 68, 36, 4);
     ctx.fill();
     if (working) {
       ctx.fillStyle = error ? '#ff8b79' : '#7bffdc';
-      ctx.fillRect(x - 34, y + 34, 24, 3);
-      ctx.fillRect(x - 34, y + 43, 53, 2);
-      ctx.fillRect(x - 34, y + 51, 42, 2);
-      ctx.fillRect(x - 34, y + 59, 59, 2);
-      ctx.fillStyle = '#f9d879';
-      ctx.fillRect(x + 13, y + 43, 13, 2);
-    } else {
-      ctx.fillStyle = '#52636a';
-      ctx.fillRect(x - 33, y + 38, 40, 2);
-      ctx.fillRect(x - 33, y + 47, 57, 2);
-      ctx.fillRect(x - 33, y + 56, 31, 2);
+      ctx.fillRect(x - 26, y + 26, 22, 2);
+      ctx.fillRect(x - 26, y + 34, 46, 2);
+      ctx.fillRect(x - 26, y + 42, 34, 2);
     }
 
-    ctx.fillStyle = '#78858a';
-    roundedRect(ctx, x - 43, y + 88, 86, 19, 3);
-    ctx.fill();
-    ctx.fillStyle = '#a4b1ac';
-    for (let key = 0; key < 11; key += 1) {
-      ctx.fillRect(x - 36 + key * 7, y + 92, 4, 3);
-      ctx.fillRect(x - 36 + key * 7, y + 99, 4, 3);
-    }
+    ctx.fillStyle = '#6f7c84';
+    ctx.fillRect(x - 28, y + 64, 56, 12);
 
-    ctx.fillStyle = '#101a21';
-    ctx.fillRect(x - 105, y - 18, 210, 21);
-    ctx.fillStyle = '#c9d1c8';
-    ctx.font = 'bold 11px monospace';
+    ctx.fillStyle = '#0d121a';
+    ctx.fillRect(x - 68, y - 10, 136, 17);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 9px monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(agent.agent_name.toUpperCase(), x, y - 4);
+    const shortName = agent.agent_name.length > 18 ? `${agent.agent_name.slice(0, 17)}…` : agent.agent_name;
+    ctx.fillText(shortName.toUpperCase(), x, y + 2);
     ctx.textAlign = 'left';
-
-    if (error) {
-      ctx.fillStyle = `rgba(255, 86, 89, ${pulse})`;
-      ctx.fillRect(x - 6, y + 15, 12, 4);
-      ctx.fillRect(x - 2, y + 19, 4, 7);
-      ctx.fillStyle = '#fff1e8';
-      ctx.fillRect(x - 2, y + 29, 4, 3);
-    }
   });
 
-  ctx.fillStyle = 'rgba(16, 33, 37, 0.78)';
-  roundedRect(ctx, 60, 492, 1480, 196, 15);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(92, 195, 165, 0.28)';
-  ctx.lineWidth = 1;
-  roundedRect(ctx, 60, 492, 1480, 196, 15);
-  ctx.stroke();
-  ctx.fillStyle = '#7edbc0';
-  ctx.font = 'bold 10px monospace';
-  ctx.fillText('RESET LOUNGE', 82, 518);
-
-  ctx.fillStyle = '#33464c';
-  roundedRect(ctx, 650, 582, 300, 53, 8);
-  ctx.fill();
-  ctx.fillStyle = '#50646a';
-  roundedRect(ctx, 667, 568, 266, 32, 9);
-  ctx.fill();
-  ctx.fillStyle = '#182a30';
-  ctx.fillRect(670, 624, 9, 14);
-  ctx.fillRect(921, 624, 9, 14);
-  ctx.fillStyle = '#809092';
-  ctx.fillRect(688, 613, 16, 4);
-  ctx.fillRect(895, 613, 16, 4);
-  ctx.fillStyle = '#9dd7b3';
-  ctx.fillRect(701, 578, 4, 4);
-  ctx.fillRect(895, 578, 4, 4);
-
-  ctx.fillStyle = '#26363d';
-  roundedRect(ctx, 1270, 553, 87, 94, 8);
-  ctx.fill();
-  ctx.fillStyle = '#718287';
-  roundedRect(ctx, 1279, 544, 68, 34, 6);
-  ctx.fill();
-  ctx.fillStyle = '#182328';
-  ctx.fillRect(1287, 549, 52, 22);
-  ctx.fillStyle = '#75d9ba';
-  ctx.fillRect(1300, 554, 25, 4);
-  ctx.fillRect(1295, 568, 36, 5);
-  ctx.fillStyle = '#d2ad71';
-  ctx.fillRect(1303, 590, 20, 21);
-  ctx.fillStyle = '#f1d49b';
-  ctx.fillRect(1306, 593, 14, 14);
-  ctx.fillStyle = '#42616a';
-  ctx.fillRect(1293, 612, 41, 5);
-
-  drawPlant(ctx, 112, 632, 1.15);
-  drawPlant(ctx, 1490, 619, 1.35);
-  drawPlant(ctx, 1532, 657, 0.78);
-
-  ctx.fillStyle = '#8fa6a7';
-  ctx.font = '9px monospace';
-  ctx.fillText('COFFEE / HYDRATE', 1268, 673);
-  ctx.fillText('RECHARGE', 770, 648);
-  ctx.fillStyle = '#53676c';
-  ctx.fillRect(1082, 554, 2, 95);
-  ctx.fillStyle = '#aac8ba';
-  ctx.fillRect(1077, 549, 12, 4);
-
+  // Render 9 moving agent avatars
   agents.forEach((agent, index) => {
-    const current = positions.get(agent.agent_name) || { x: LOUNGE_XS[index], y: 635 };
+    const current = positions.get(agent.agent_name) || { x: LOUNGE_XS[index], y: LOUNGE_Y };
     const palette = AVATARS[index];
-    const walk = agent.status === 'idle'
-      ? Math.sin(time / 140 + index) * 1.5
-      : Math.sin(time / 80 + index) * 1.2;
-    const bob = Math.sin(time / 210 + index * 2) * 1.2;
+    const bob = Math.sin(time / 210 + index * 2) * 1.1;
     const x = current.x;
     const y = current.y + bob;
 
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.27)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
     ctx.beginPath();
-    ctx.ellipse(x, y + 2, 17, 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y + 2, 13, 5, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = palette.coat;
-    ctx.fillRect(x - 11, y - 30, 22, 23);
+    ctx.fillRect(x - 9, y - 24, 18, 19);
     ctx.fillStyle = palette.trim;
-    ctx.fillRect(x - 3, y - 29, 6, 17);
-    ctx.fillStyle = '#313d46';
-    ctx.fillRect(x - 9, y - 8, 7, 9 + Math.max(0, walk));
-    ctx.fillRect(x + 3, y - 8, 7, 9 + Math.max(0, -walk));
-    ctx.fillStyle = '#1b252c';
-    ctx.fillRect(x - 11, y - 1 + Math.max(0, walk), 9, 3);
-    ctx.fillRect(x + 2, y - 1 + Math.max(0, -walk), 9, 3);
+    ctx.fillRect(x - 2, y - 23, 4, 13);
+    ctx.fillStyle = '#2c3440';
+    ctx.fillRect(x - 7, y - 6, 5, 7);
+    ctx.fillRect(x + 2, y - 6, 5, 7);
     ctx.fillStyle = palette.skin;
-    ctx.fillRect(x - 8, y - 48, 16, 17);
+    ctx.fillRect(x - 7, y - 39, 14, 14);
     ctx.fillStyle = palette.hair;
-    ctx.fillRect(x - 9, y - 52, 18, 8);
-    ctx.fillRect(x - 10, y - 47, 4, 6);
-    ctx.fillStyle = '#24333b';
-    ctx.fillRect(x - 5, y - 40, 2, 2);
-    ctx.fillRect(x + 3, y - 40, 2, 2);
-    ctx.fillStyle = palette.accent;
-    ctx.fillRect(x - 12, y - 29, 3, 11);
-    ctx.fillRect(x + 9, y - 29, 3, 11);
+    ctx.fillRect(x - 8, y - 43, 16, 6);
+    ctx.fillStyle = '#1d2630';
+    ctx.fillRect(x - 4, y - 32, 2, 2);
+    ctx.fillRect(x + 2, y - 32, 2, 2);
 
     if (agent.status === 'working') {
       ctx.fillStyle = '#0d1c20';
-      roundedRect(ctx, x - 75, y - 84, 150, 25, 6);
+      roundedRect(ctx, x - 34, y - 62, 68, 16, 4);
       ctx.fill();
       ctx.fillStyle = '#69ecc7';
-      ctx.fillRect(x - 67, y - 76, 4, 4);
-      ctx.fillStyle = '#ddf7e9';
-      ctx.font = '9px monospace';
-      const task = agent.current_task || 'Working on active tasks';
-      const displayTask = task.length > 23 ? `${task.slice(0, 21)}…` : task;
-      ctx.fillText(displayTask, x - 58, y - 68);
-      ctx.fillStyle = '#0d1c20';
-      ctx.fillRect(x - 3, y - 59, 6, 5);
-      ctx.fillStyle = '#69ecc7';
-      ctx.fillRect(x - 6 + (time / 90 % 6), y - 32, 5, 5);
-      ctx.fillRect(x + 5 - (time / 90 % 6), y - 31, 5, 5);
+      ctx.font = 'bold 8px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('WORKING', x, y - 51);
+      ctx.textAlign = 'left';
     } else if (agent.status === 'error') {
       ctx.fillStyle = '#461d24';
       ctx.beginPath();
-      ctx.arc(x, y - 62, 12, 0, Math.PI * 2);
+      ctx.arc(x, y - 54, 9, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#ff7772';
       ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(x, y - 62, 12, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = '#fff0e9';
-      ctx.font = 'bold 15px monospace';
+      ctx.font = 'bold 12px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('!', x, y - 57);
+      ctx.fillText('!', x, y - 50);
       ctx.textAlign = 'left';
     } else if (agent.status === 'done') {
       ctx.fillStyle = '#203b2c';
-      roundedRect(ctx, x - 18, y - 77, 36, 24, 7);
+      roundedRect(ctx, x - 14, y - 62, 28, 16, 5);
       ctx.fill();
-      ctx.strokeStyle = '#b3ee8d';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(x - 8, y - 65);
-      ctx.lineTo(x - 2, y - 59);
-      ctx.lineTo(x + 9, y - 71);
-      ctx.stroke();
+      ctx.fillStyle = '#b3ee8d';
+      ctx.font = 'bold 8px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('OK', x, y - 51);
+      ctx.textAlign = 'left';
     }
   });
 }
@@ -682,21 +619,6 @@ export default function DigitalOffice() {
   const [resetViewToken, setResetViewToken] = useState(0);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [commandNotice, setCommandNotice] = useState('');
-  const [officeShows, setOfficeShows] = useState<OfficeShow[]>([]);
-  const [integrations, setIntegrations] = useState<OfficeIntegrationFlags | null>(null);
-  const [showFilter, setShowFilter] = useState<ShowFilter>('all');
-  const [showLoading, setShowLoading] = useState(false);
-  const [showSyncing, setShowSyncing] = useState(false);
-  const [showNotice, setShowNotice] = useState('');
-  const [showSyncWarnings, setShowSyncWarnings] = useState<OfficeSyncWarning[]>([]);
-  const [showError, setShowError] = useState('');
-  const [quickShowName, setQuickShowName] = useState('');
-  const [quickShowVenue, setQuickShowVenue] = useState('');
-  const [quickShowCity, setQuickShowCity] = useState('');
-  const [quickShowDate, setQuickShowDate] = useState('');
-  const [pastedEmail, setPastedEmail] = useState('');
-  const [showSaving, setShowSaving] = useState(false);
-  const [showUpdatingId, setShowUpdatingId] = useState('');
 
   useEffect(() => {
     agentRef.current = agents;
@@ -828,43 +750,6 @@ export default function DigitalOffice() {
     }
   }, [expireOfficeSession, recordActivity]);
 
-  const refreshOfficeShows = useCallback(async () => {
-    setShowLoading(true);
-    setShowError('');
-    try {
-      const [showsResponse, integrationsResponse] = await Promise.all([
-        fetch('/api/office/shows', { cache: 'no-store', credentials: 'same-origin' }),
-        fetch('/api/office/integrations', { cache: 'no-store', credentials: 'same-origin' }),
-      ]);
-      if (showsResponse.status === 401 || integrationsResponse.status === 401) {
-        expireOfficeSession('Your office session has expired. Please sign in again.');
-        return false;
-      }
-      const [showsPayload, integrationsPayload] = await Promise.all([
-        showsResponse.json().catch(() => ({})),
-        integrationsResponse.json().catch(() => ({})),
-      ]);
-      if (!showsResponse.ok) throw new Error(showsPayload.error || `Show request failed (${showsResponse.status})`);
-      if (!integrationsResponse.ok) {
-        throw new Error(integrationsPayload.error || `Integration request failed (${integrationsResponse.status})`);
-      }
-      setOfficeShows(Array.isArray(showsPayload.shows) ? showsPayload.shows : []);
-      setIntegrations(integrationsPayload as OfficeIntegrationFlags);
-      return true;
-    } catch (error) {
-      setShowError(error instanceof Error ? error.message : 'Unable to load show operations.');
-      return false;
-    } finally {
-      setShowLoading(false);
-    }
-  }, [expireOfficeSession]);
-
-  useEffect(() => {
-    if (!authChecked || !isAuthenticated) return undefined;
-    void refreshOfficeShows();
-    return undefined;
-  }, [authChecked, isAuthenticated, refreshOfficeShows]);
-
   useEffect(() => {
     if (!authChecked || !isAuthenticated) return undefined;
     void refreshStatuses();
@@ -895,7 +780,7 @@ export default function DigitalOffice() {
     if (!canvas || !container || !context) return undefined;
 
     const positions = new Map<AgentName, { x: number; y: number }>(
-      AGENT_NAMES.map((name, index) => [name, { x: LOUNGE_XS[index], y: 635 }]),
+      AGENT_NAMES.map((name, index) => [name, { x: LOUNGE_XS[index], y: LOUNGE_Y }]),
     );
     let frame = 0;
     let lastFrame = 0;
@@ -929,8 +814,8 @@ export default function DigitalOffice() {
         const position = positions.get(agent.agent_name);
         if (!position) return;
         const target = agent.status === 'idle'
-          ? { x: LOUNGE_XS[index], y: 635 }
-          : { x: DESK_XS[index], y: DESK_YS[index] + 152 };
+          ? { x: LOUNGE_XS[index], y: LOUNGE_Y }
+          : { x: DESK_XS[index], y: DESK_YS[index] + 128 };
         const step = Math.min(1, delta * 0.0022);
         position.x += (target.x - position.x) * step;
         position.y += (target.y - position.y) * step;
@@ -1229,201 +1114,6 @@ export default function DigitalOffice() {
     setResetViewToken((token) => token + 1);
   };
 
-  const handleShowSync = async () => {
-    setShowSyncing(true);
-    setShowNotice('');
-    setShowSyncWarnings([]);
-    setShowError('');
-    try {
-      const response = await fetch('/api/office/shows/sync', {
-        method: 'POST',
-        credentials: 'same-origin',
-        cache: 'no-store',
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (response.status === 401) {
-        expireOfficeSession('Your office session has expired. Please sign in again.');
-        return;
-      }
-      if (!response.ok) throw new Error(payload.error || `Sync failed (${response.status})`);
-      const sources = Object.values(payload.sources || {}) as Array<Record<string, unknown>>;
-      const updated = sources.reduce((total, source) => total + Number(source.updated || source.matched || 0), 0);
-      const warnings = Array.isArray(payload.warnings)
-        ? payload.warnings.filter((warning): warning is OfficeSyncWarning =>
-          Boolean(warning) && typeof warning === 'object' &&
-          typeof warning.source === 'string' && typeof warning.reason === 'string')
-          .map(({ source, reason }) => ({ source: source.slice(0, 80), reason: reason.slice(0, 500) }))
-        : [];
-      setShowSyncWarnings(warnings);
-      const refreshed = await refreshOfficeShows();
-      if (refreshed) {
-        setShowNotice(`Source sync finished · ${updated} show updates${warnings.length ? ` · ${warnings.length} warning${warnings.length === 1 ? '' : 's'}` : ''}.`);
-      }
-    } catch (error) {
-      setShowError(error instanceof Error ? error.message : 'Unable to sync show sources.');
-    } finally {
-      setShowSyncing(false);
-    }
-  };
-
-  const handleQuickShowSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setShowSaving(true);
-    setShowError('');
-    setShowNotice('');
-    try {
-      const response = await fetch('/api/office/shows', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        cache: 'no-store',
-        body: JSON.stringify({
-          show_name: quickShowName,
-          venue: quickShowVenue,
-          city: quickShowCity,
-          start_date: quickShowDate || undefined,
-          email_text: pastedEmail,
-        }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (response.status === 401) {
-        expireOfficeSession('Your office session has expired. Please sign in again.');
-        return;
-      }
-      if (!response.ok) throw new Error(payload.error || `Unable to save show (${response.status})`);
-      setQuickShowName('');
-      setQuickShowVenue('');
-      setQuickShowCity('');
-      setQuickShowDate('');
-      setPastedEmail('');
-      setShowNotice(`Added ${payload.show.show_name} to the radar.`);
-      await refreshOfficeShows();
-    } catch (error) {
-      setShowError(error instanceof Error ? error.message : 'Unable to add this show.');
-    } finally {
-      setShowSaving(false);
-    }
-  };
-
-  const handlePricingUpload = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = '';
-    if (!file) return;
-    if (!/\.xlsx?$/i.test(file.name) || file.size > 10 * 1024 * 1024) {
-      setShowError('Choose an .xlsx pricing sheet up to 10 MB.');
-      return;
-    }
-    setShowSaving(true);
-    setShowError('');
-    setShowNotice('');
-    try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      let binary = '';
-      for (let index = 0; index < bytes.length; index += 0x8000) {
-        binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-      }
-      const response = await fetch('/api/office/shows/parse-xlsx', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        cache: 'no-store',
-        body: JSON.stringify({ filename: file.name, base64: btoa(binary) }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (response.status === 401) {
-        expireOfficeSession('Your office session has expired. Please sign in again.');
-        return;
-      }
-      if (!response.ok) throw new Error(payload.error || `Pricing upload failed (${response.status})`);
-      setShowNotice(`Pricing parsed for ${payload.show.show_name}.`);
-      await refreshOfficeShows();
-    } catch (error) {
-      setShowError(error instanceof Error ? error.message : 'Unable to parse the pricing sheet.');
-    } finally {
-      setShowSaving(false);
-    }
-  };
-
-  const updateShow = async (id: string, update: Partial<OfficeShow>) => {
-    setShowUpdatingId(id);
-    setShowError('');
-    try {
-      const response = await fetch(`/api/office/shows/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        cache: 'no-store',
-        body: JSON.stringify(update),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (response.status === 401) {
-        expireOfficeSession('Your office session has expired. Please sign in again.');
-        return;
-      }
-      if (!response.ok) throw new Error(payload.error || `Show update failed (${response.status})`);
-      setOfficeShows((current) => current.map((show) => show.id === id ? payload.show as OfficeShow : show));
-      setShowNotice(`${payload.show.show_name} updated.`);
-    } catch (error) {
-      setShowError(error instanceof Error ? error.message : 'Unable to update this show.');
-    } finally {
-      setShowUpdatingId('');
-    }
-  };
-
-  const removeShow = async (show: OfficeShow) => {
-    if (!window.confirm(`Remove ${show.show_name} from the operations radar?`)) return;
-    setShowError('');
-    try {
-      const response = await fetch(`/api/office/shows/${encodeURIComponent(show.id)}`, {
-        method: 'DELETE',
-        credentials: 'same-origin',
-        cache: 'no-store',
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (response.status === 401) {
-        expireOfficeSession('Your office session has expired. Please sign in again.');
-        return;
-      }
-      if (!response.ok) throw new Error(payload.error || `Show delete failed (${response.status})`);
-      setOfficeShows((current) => current.filter((row) => row.id !== show.id));
-      setShowNotice(`${show.show_name} removed.`);
-    } catch (error) {
-      setShowError(error instanceof Error ? error.message : 'Unable to remove this show.');
-    }
-  };
-
-  const copyShowOutreach = async (show: OfficeShow) => {
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable in this browser.');
-      await navigator.clipboard.writeText(show.mailshake_copy || '');
-      setShowNotice(`Mailshake copy ready for ${show.show_name}.`);
-      setShowError('');
-    } catch (error) {
-      setShowError(error instanceof Error ? error.message : 'Unable to copy the Mailshake text.');
-    }
-  };
-
-  const visibleShows = officeShows.filter((show) => {
-    if (showFilter === 'unworked') return show.is_unworked;
-    if (showFilter === 'alarm') return show.days_until_show !== null && show.days_until_show < 30;
-    if (showFilter === 'cancellation') return Boolean(show.cancellation_deadline);
-    if (showFilter === 'mailshake') return show.pricing_status === 'priced' && show.mailshake_status === 'not_started';
-    return true;
-  });
-  const showFilterOptions: Array<{ value: ShowFilter; label: string; count: number }> = [
-    { value: 'all', label: 'All Shows', count: officeShows.length },
-    { value: 'unworked', label: 'Unworked', count: officeShows.filter((show) => show.is_unworked).length },
-    { value: 'alarm', label: '< 30 Days Alarm', count: officeShows.filter((show) => show.days_until_show !== null && show.days_until_show < 30).length },
-    { value: 'cancellation', label: 'Cancellation Deadlines', count: officeShows.filter((show) => Boolean(show.cancellation_deadline)).length },
-    { value: 'mailshake', label: 'Ready for Mailshake', count: officeShows.filter((show) => show.pricing_status === 'priced' && show.mailshake_status === 'not_started').length },
-  ];
-  const formatMoney = (value: number | null) => value === null
-    ? '—'
-    : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value);
-  const formatShowDate = (value: string | null) => value
-    ? new Date(`${value}T00:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
-    : 'Date pending';
-
   const activeCount = agents.filter((agent) => agent.status === 'working').length;
   const idleCount = agents.filter((agent) => agent.status === 'idle').length;
   const utilization = agents.length ? Math.round((activeCount / agents.length) * 100) : 0;
@@ -1498,7 +1188,7 @@ export default function DigitalOffice() {
         <div style={{ flex: 1 }}>
           <div className="office-kicker"><span /> LIVE AGENT FLOOR · QG SYSTEMS</div>
           <h2>Digital <em>Office</em></h2>
-          <p>Eight specialists, one shared workspace. Watch the operation unfold.</p>
+          <p>Executive villa headquarters — CEO Suite (Mahmoud &amp; Amira) and 9 autonomous specialists in dedicated rooms.</p>
         </div>
         <div className="office-header-actions">
           <div className="office-live-state">

@@ -6,13 +6,20 @@ import {
   decodeRawTextForEmails,
   sanitizeAndFilterEmail,
   isGenericRoleEmail,
-  isAllowedGenericBusinessEmail,
-  isBlockedSystemEmail
 } from './src/utils/emailPipeline';
 
 // Load platform variables first, then local overrides, then shared defaults.
 dotenvConfig({ path: '.env.local' });
-import { quickEnrich, batchEnrichVerify, enrichVerifyHandler } from "./server/leadVerifyPipeline";
+import {
+  quickEnrich,
+  batchEnrichVerify,
+  enrichWithApollo,
+  enrichWithSnov,
+  enrichWithQuickEnrich,
+  getWaterfallProviderStatus,
+  type EnrichmentSource,
+  type WaterfallContact,
+} from "./server/leadVerifyPipeline";
 import {
   AGENT_CAPABLE_SCOPES,
   AGENT_ROSTER,
@@ -94,12 +101,6 @@ function getHostSubdomain(hostname: string): string | null {
   return parts[0] || null;
 }
 
-function getOfficeDatabaseForHost(hostname: string): string | null {
-  const subdomain = getHostSubdomain(hostname);
-  if (!subdomain) return null;
-  return OFFICE_SUBDOMAIN_MAP[subdomain] || null;
-}
-
 function isQgstoreHost(hostname: string): boolean {
   const host = (hostname || '').toLowerCase();
   return host === 'qgstore.shop' || host.endsWith('.qgstore.shop');
@@ -114,14 +115,6 @@ function sectionsForUser(role: string, permissions: unknown): string[] {
   }
   return [];
 }
-
-const quickEnrichConfig = {
-  apiKey: process.env.QUICK_ENRICH_API_KEY || '',
-  baseUrl: process.env.QUICK_ENRICH_BASE_URL || 'https://app.quickenrich.io',
-  snovClientId: process.env.SNOV_CLIENT_ID || '',
-  snovClientSecret: process.env.SNOV_CLIENT_SECRET || '',
-  apolloApiKey: process.env.APOLLO_API_KEY || '',
-};
 
 interface OfficeSessionPayload {
   sub: 'office-admin' | 'team-member';
@@ -167,16 +160,6 @@ function hashOfficePassword(password: string): string {
   const salt = randomBytes(16).toString('base64');
   const derived = scryptSync(password, Buffer.from(salt, 'base64'), 64).toString('base64');
   return `${salt}.${derived}`;
-}
-
-function getCookieValue(cookieHeader: string | undefined, cookieName: string) {
-  if (!cookieHeader) return '';
-  for (const cookie of cookieHeader.split(';')) {
-    const separator = cookie.indexOf('=');
-    if (separator < 0 || cookie.slice(0, separator).trim() !== cookieName) continue;
-    return cookie.slice(separator + 1).trim();
-  }
-  return '';
 }
 
 function getCookieValues(cookieHeader: string | undefined, cookieName: string): string[] {
@@ -261,8 +244,13 @@ const OFFICE_CHAT_PROFILES: Record<string, { role: string; guidance: string }> =
     guidance: 'Focus on evidence-based risk reduction, deployment health, security headers, logs, and reversible changes.',
   },
   'UI & 3D Designer': {
-    role: 'interface and 3D designer',
-    guidance: 'Focus on visual hierarchy, responsive behavior, accessibility, lazy loading, and graceful WebGL fallback.',
+    role: 'full-site UI/UX & 3D Design Director (Impeccable Craft Floor)',
+    guidance: [
+      'You own full-site design across Cahrpa74/qgstore-app: CSS, Tailwind tokens, layout, components, 2D/3D office pages, and all *.qgstore.shop subdomains.',
+      'IMPECCABLE CORE RULES: (1) The brief wins: always honor QGStore Obsidian & Gold (#080704 canvas, #0f0c05/85 elevated panels, #d4af37 gold accents), section color coding, RBAC clarity, Keep-Alive mounting, lazy-loaded WebGLRenderer chunking, and 2D fallback. (2) Refinement preserves incumbent behavior, copy, and out-of-scope features; redesign replaces the old look while keeping product truth. (3) Match mode to surface: Operate mode (scanability, precision, tabular numbers, >=4.5:1 body contrast, >=3:1 large-text contrast, explicit hover/focus/disabled/loading/empty/error states) for dashboards/tools; Persuade mode for public landing surfaces.',
+      'ANTI-SLOP CRAFT FLOOR: Refuse generic AI-slop defaults — no gradient text, no zero-offset neon halos, no nested card-in-card grids, no decorative one-sided bars on rounded boxes where full borders/leading icons belong, no emoji/unicode icons (use Lucide icons with consistent stroke weight), deliberate spacing rhythm (tighter inner groups, more space above headings than below), balanced headings, and themed focus rings/scrollbars/selection.',
+      'EXECUTION WORKFLOW: When github_repo is granted, inspect files with github_list/github_read (supports start_line/end_line) and propose real full-site edits via <<PROPOSE {"type":"github_commit_pr", ...}>> using targeted "edits" arrays or full "content" so the user can click Approve & Execute directly from chat. Respond concisely in the language the user spoke or typed (Arabic or English).',
+    ].join(' '),
   },
   'AI Architect & Scout': {
     role: 'AI ecosystem architect and scout',
@@ -1002,6 +990,7 @@ interface LeadItem {
   linkedinUrl?: string;
   verifiedOnLinkedIn?: boolean;
   email_verified_status?: string;
+  enrichment_source?: EnrichmentSource;
 }
 
 interface GroundingSource {
@@ -1023,6 +1012,7 @@ interface CompanyIntel {
   verificationStage?: VerificationStage;
   rolesMissing?: string[];
   secondPassExecuted?: boolean;
+  enrichmentSources?: EnrichmentSource[];
   emails: string[];
   phones: string[];
   location?: string;
@@ -1036,6 +1026,8 @@ interface LeadGenResult {
   leads: LeadItem[];
   companyIntel: CompanyIntel;
   statusDetail?: string;
+  speakerName?: string;
+  eventContext?: string;
 }
 
 const BROWSER_UA =
@@ -1346,30 +1338,6 @@ async function runWithGroqKeyRotation<T>(
 
   console.warn(`[Groq] All Groq keys failed or unavailable. Last error: ${lastErr?.message || String(lastErr)}`);
   return null;
-}
-
-/**
- * Low-level Groq chat/completions caller. Wraps native fetch so no extra
- * dependency is required. Throws on non-ok responses so the rotation layer
- * can retry with the next key.
- */
-async function callGroqApi(key: string, body: unknown, signal?: AbortSignal): Promise<any> {
-  const res = await fetch(GROQ_API_BASE, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${key}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-    signal,
-  });
-  if (!res.ok) {
-    const err: any = new Error(`Groq API error: ${res.status}`);
-    err.status = res.status;
-    err.code = res.statusText;
-    throw err;
-  }
-  return res.json();
 }
 
 // ---------------------------------------------------------------------------
@@ -1744,10 +1712,12 @@ function normalizeExtractedLeadRow(result: LeadGenResult, lead: any): ExtractedL
   const companyIntel: CompanyIntel = result.companyIntel || ({} as CompanyIntel);
   const websiteUrl = companyIntel.websiteUrl || (domain ? `https://${domain}` : '');
   const phones = Array.isArray(companyIntel.phones) ? companyIntel.phones.join(' | ') : '';
-  const source = lead.sourceUrl || websiteUrl || '';
+  const sourceUrl = lead.sourceUrl || websiteUrl || '';
+  const sourceTag = lead.enrichment_source ? `[${lead.enrichment_source}] ` : '';
+  const verificationTag = lead.email_verified_status ? ` · ${lead.email_verified_status}` : '';
 
   return {
-    event_name: companyName,
+    event_name: result.eventContext || companyName,
     company_name: companyName,
     domain: domain,
     website_url: websiteUrl,
@@ -1756,13 +1726,14 @@ function normalizeExtractedLeadRow(result: LeadGenResult, lead: any): ExtractedL
     email: lead.email_placeholder || '',
     phone: phones,
     booth: '',
-    source: source,
-    status: result.statusDetail || 'new',
+    source: `${sourceTag}${sourceUrl}`.trim(),
+    status: `${result.statusDetail || 'new'}${verificationTag}`.slice(0, 240),
   };
 }
 
 async function saveLeadsToDatabase(result: LeadGenResult, industry?: string) {
-  if (!dbPool && !supabase) return;
+  const sb = officeSupabase || supabase;
+  if (!dbPool && !sb) return;
 
   // --- MySQL persistence (unchanged) ---
   if (dbPool) {
@@ -1787,49 +1758,62 @@ async function saveLeadsToDatabase(result: LeadGenResult, industry?: string) {
     }
   }
 
-  // --- Supabase extracted_leads persistence ---
-  if (!supabase) return;
+  // --- Deduplicated Supabase extracted_leads persistence ---
+  if (!sb) return;
   try {
-    const rows: ExtractedLeadRow[] = (result.leads || []).map((lead) => normalizeExtractedLeadRow(result, lead));
+    const rawRows: ExtractedLeadRow[] = (result.leads || []).map((lead) => normalizeExtractedLeadRow(result, lead));
+    const candidateRows = rawRows.length > 0
+      ? rawRows
+      : [normalizeExtractedLeadRow(result, { name: result.speakerName || '', role: '', email_placeholder: '', sourceUrl: '', enrichment_source: 'Google Grounding' })];
 
-    // If no per-lead rows, still record a company-level row
-    const insertRows = rows.length > 0 ? rows : [normalizeExtractedLeadRow(result, { name: '', role: '', email_placeholder: '', sourceUrl: '' })];
+    const dedupeKeyOf = (r: { domain?: string | null; email?: string | null; contact_name?: string | null }) =>
+      `${(r.domain || '').toLowerCase()}::${(r.email || '').toLowerCase()}::${(r.contact_name || '').toLowerCase()}`;
 
-    const { error } = await supabase
-      .from('extracted_leads')
-      .insert(insertRows);
+    const seenInBatch = new Set<string>();
+    const uniqueCandidates = candidateRows.filter((row) => {
+      const key = dedupeKeyOf(row);
+      if (seenInBatch.has(key)) return false;
+      seenInBatch.add(key);
+      return true;
+    });
 
+    const existingKeys = new Set<string>();
+    try {
+      const lookup = result.domain
+        ? await sb.from('extracted_leads').select('domain, email, contact_name').eq('domain', result.domain).limit(200)
+        : await sb.from('extracted_leads').select('domain, email, contact_name').eq('company_name', result.companyName || '').limit(200);
+      if (!lookup.error && Array.isArray(lookup.data)) {
+        for (const existing of lookup.data as Array<{ domain?: string; email?: string; contact_name?: string }>) {
+          existingKeys.add(dedupeKeyOf(existing));
+        }
+      }
+    } catch {
+      // Proceed cleanly if pre-dedupe lookup is unavailable
+    }
+
+    const insertRows = uniqueCandidates.filter((row) => !existingKeys.has(dedupeKeyOf(row)));
+    if (insertRows.length === 0) {
+      console.log(`[Supabase] Skipped ${uniqueCandidates.length} duplicate row(s) for ${result.companyName || result.domain}`);
+      return;
+    }
+
+    const { error } = await sb.from('extracted_leads').insert(insertRows);
     if (error) {
-      // Gracefully handle duplicate-key (23505) by inserting rows one-by-one, skipping duplicates
       if (error.code === '23505') {
-        console.warn(`[Supabase] Duplicate key detected on batch insert for ${result.companyName || result.domain}. Inserting rows individually...`);
-        let inserted = 0;
-        let skipped = 0;
         for (const row of insertRows) {
-          try {
-            const { error: singleErr } = await supabase.from('extracted_leads').insert([row]);
-            if (singleErr) {
-              if (singleErr.code === '23505') {
-                skipped++;
-                continue;
-              }
-              console.error(`[Supabase] Insert error for row: message="${singleErr.message}", code="${singleErr.code}", details="${singleErr.details}"`);
-            } else {
-              inserted++;
-            }
-          } catch (err: any) {
-            console.error(`[Supabase] Insert exception for row: message="${err.message}", code="${err.code}", details="${err.details}"`);
+          const { error: singleErr } = await sb.from('extracted_leads').insert([row]);
+          if (singleErr && singleErr.code !== '23505') {
+            console.error(`[Supabase] Insert error for row: message="${singleErr.message}", code="${singleErr.code}"`);
           }
         }
-        console.log(`[Supabase] Individually inserted ${inserted}, skipped ${skipped} duplicate rows for ${result.companyName || result.domain}`);
       } else {
-        console.error(`[Supabase] Insert failed for ${result.companyName || result.domain}: message="${error.message}", code="${error.code}", details="${error.details}"`);
+        console.error(`[Supabase] Insert failed for ${result.companyName || result.domain}: message="${error.message}", code="${error.code}"`);
       }
     } else {
-      console.log(`[Supabase] Persisted ${insertRows.length} lead row(s) for ${result.companyName || result.domain}`);
+      console.log(`[Supabase] Persisted ${insertRows.length} unique lead row(s) (${uniqueCandidates.length - insertRows.length} deduped) for ${result.companyName || result.domain}`);
     }
   } catch (err: any) {
-    console.error(`[Supabase] Insert exception for ${result.companyName || result.domain}: message="${err.message}", code="${err.code}", details="${err.details}"`);
+    console.error(`[Supabase] Insert exception for ${result.companyName || result.domain}: message="${err.message}"`);
   }
 }
 
@@ -3670,7 +3654,6 @@ async function sanitizeLeadGenResult(
 
     const emailInfo = classifyAndSanitizeEmail(l?.email_placeholder, domain, siteEmails, name);
     const emailStatus = await verifyEmailStatus(emailInfo.email, emailInfo.type);
-    const priority = getLeadRolePriority(role, emailInfo.email);
     leads.push({
       name,
       role,
@@ -3680,8 +3663,66 @@ async function sanitizeLeadGenResult(
       linkedinUrl,
       verifiedOnLinkedIn,
       email_verified_status: emailStatus,
-      // Priority is calculated for sorting; leads will be sorted by the caller
+      enrichment_source: 'Google Grounding',
     });
+  }
+
+  // Cascade Waterfall Enrichment (Apollo -> Snov -> QuickEnrich) only for configured env keys
+  const waterfallProviders = getWaterfallProviderStatus();
+  const usedSources = new Set<EnrichmentSource>(leads.length > 0 ? ['Google Grounding'] : []);
+  if (waterfallProviders.apollo || waterfallProviders.snov || waterfallProviders.quickEnrich) {
+    const applyWaterfallContact = async (wc: WaterfallContact) => {
+      if (!wc.email || isIgnoredEmail(wc.email)) return;
+      const verified = wc.verifiedStatus === 'verified_valid'
+        ? 'VALID'
+        : await verifyEmailStatus(wc.email, 'VERIFIED');
+      const existing = leads.find((item) => item.name.toLowerCase() === wc.name.toLowerCase());
+      if (existing) {
+        if (existing.email_type !== 'VERIFIED' || existing.email_verified_status === 'INVALID') {
+          existing.email_placeholder = wc.email;
+          existing.email_type = 'VERIFIED';
+          existing.email_verified_status = verified;
+          existing.enrichment_source = wc.source;
+          if (!existing.linkedinUrl && wc.linkedinUrl) existing.linkedinUrl = wc.linkedinUrl;
+          usedSources.add(wc.source);
+        }
+      } else if (wc.name && !isPlaceholderName(wc.name, wc.role || 'Executive', resolvedCompanyName, brandName || '', domain)) {
+        leads.push({
+          name: wc.name,
+          role: wc.role || 'Executive',
+          email_placeholder: wc.email,
+          email_type: 'VERIFIED',
+          sourceUrl: sanitizeSourceUrl(wc.sourceUrl, domain),
+          linkedinUrl: wc.linkedinUrl,
+          verifiedOnLinkedIn: Boolean(wc.linkedinUrl),
+          email_verified_status: verified,
+          enrichment_source: wc.source,
+        });
+        usedSources.add(wc.source);
+      }
+    };
+
+    // Enrich existing leads whose emails are unverified/pattern
+    for (const lead of leads) {
+      if (lead.email_type === 'VERIFIED' && (lead.email_verified_status === 'VALID' || lead.email_verified_status === 'MX_OK')) continue;
+      let found: WaterfallContact[] = [];
+      if (waterfallProviders.apollo) found = await enrichWithApollo({ domain, company: resolvedCompanyName, fullName: lead.name });
+      if (!found.length && waterfallProviders.snov) found = await enrichWithSnov({ domain, fullName: lead.name });
+      if (!found.length && waterfallProviders.quickEnrich) found = await enrichWithQuickEnrich({ domain, company: resolvedCompanyName, fullName: lead.name, linkedinUrl: lead.linkedinUrl });
+      for (const wc of found) await applyWaterfallContact(wc);
+    }
+
+    // If domain is known and leads are still empty, run domain-level waterfall search
+    if (domain && leads.length === 0) {
+      if (waterfallProviders.apollo) {
+        const apolloHits = await enrichWithApollo({ domain, company: resolvedCompanyName, targetRoles });
+        for (const wc of apolloHits) await applyWaterfallContact(wc);
+      }
+      if (leads.length === 0 && waterfallProviders.snov) {
+        const snovHits = await enrichWithSnov({ domain });
+        for (const wc of snovHits) await applyWaterfallContact(wc);
+      }
+    }
   }
 
   // Sort leads by role priority (highest priority first)
@@ -3744,6 +3785,7 @@ async function sanitizeLeadGenResult(
       verificationStage,
       rolesMissing,
       secondPassExecuted,
+      enrichmentSources: Array.from(usedSources),
       emails: siteEmails,
       phones,
       location,
@@ -3806,23 +3848,6 @@ const LEAD_RESULT_SCHEMA = {
   },
   required: ['companyName', 'domain', 'leads'],
 };
-
-async function formatUnstructuredToJson(
-  ai: GoogleGenAI,
-  rawText: string,
-  expected: 'object' | 'array',
-  schema: Record<string, unknown>
-) {
-  const response = await ai.models.generateContent({
-    model: 'gemini-3.1-flash-lite',
-    contents: `Extract the factual research data below into strictly valid JSON matching the schema. Do NOT invent any names, emails, or domains not present in the source text.\n\nSOURCE TEXT:\n${rawText}`,
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: schema,
-    },
-  });
-  return tryParseJson(response.text, expected);
-}
 
 async function executeWithFallback(
   ai: GoogleGenAI,
@@ -4502,7 +4527,7 @@ async function startServer() {
       const baseOptions = {
         extraSystem: toolsPrompt || undefined,
         images: attachments.images,
-        maxTokens: toolsPrompt ? 1500 : 900,
+        maxTokens: toolsPrompt ? 4096 : 900,
       };
       let result = await requestOfficeChatReply(agentName, effectiveMessage, history, showContext, {
         ...baseOptions,
@@ -4519,6 +4544,22 @@ async function startServer() {
             securitySummary: () => {
               const s = buildSecuritySnapshot(req);
               return { environment: s.environment, cookie: s.cookie, rbac: s.rbac, runtime: s.runtime, headers: Object.keys(s.securityHeaders) };
+            },
+            runLeadGenJob: async (args) => {
+              if (args.mode === 'speakers') {
+                const speakers = args.targets.map((raw) => {
+                  const parts = raw.split('|').map((p) => p.trim());
+                  return { name: parts[0] || '', companyHint: parts[1] || '', urlHint: parts[2] || '' };
+                }).filter((s) => s.name);
+                return await discoverSpeakersBatch(speakers, args.eventContext || '', args.apiMode || 'auto');
+              }
+              const parsedTargets = args.targets.map((raw) => {
+                const idx = raw.indexOf('|');
+                if (idx >= 0) return { company: raw.slice(0, idx).trim(), domain: raw.slice(idx + 1).trim() };
+                const looksLikeDomain = raw.includes('.') && !raw.includes(' ');
+                return { company: looksLikeDomain ? raw.split('.')[0] : raw.trim(), domain: looksLikeDomain ? raw.trim() : '' };
+              }).filter((t) => t.company || t.domain);
+              return await runCompanyBatchJob(parsedTargets, args.roles || ['CEO', 'Owner', 'Marketing Manager'], args.apiMode || 'auto', args.eventContext || '');
             },
           });
           result = await requestOfficeChatReply(agentName, effectiveMessage, history, showContext, {
@@ -5143,14 +5184,10 @@ async function startServer() {
     }
 
     const allowedAgents = [
-      'App Builder',
+      ...AGENT_ROSTER,
       'Scraper & API',
-      'Security & Deploy',
-      'UI & 3D Designer',
-      'AI Architect & Scout',
       'Booking & Ops Agent',
       'Pricing & Hotel Analyst',
-      'Client Closer & Follow-Up',
     ];
     const allowedStatuses = ['idle', 'working', 'error', 'done'];
     const agentName = typeof req.body?.agent_name === 'string' ? req.body.agent_name.trim() : '';
@@ -5206,8 +5243,7 @@ async function startServer() {
           const testAi = createGeminiClient(testKeyInfo.key);
           if (testAi) {
             const testPrompt = 'Reply with OK';
-            const startTime = Date.now();
-            const res = await Promise.race([
+            await Promise.race([
               testAi.models.generateContent({
                 model: 'gemini-3.1-flash-lite',
                 contents: testPrompt,
@@ -5220,10 +5256,7 @@ async function startServer() {
                 setTimeout(() => reject(new Error('timeout')), 10000),
               ),
             ]);
-            const elapsed = Date.now() - startTime;
-            // If we get here without timeout, consider it OK
             health.gemini = { configured: true, ok: true, status: 200 };
-            // Reset key pool index
             keyPool.markSuccess(testKeyInfo.key);
           }
         }
@@ -5645,6 +5678,246 @@ Return ONLY valid JSON matching the object schema, keeping "domain" equal to "${
     }
   });
 
+  // GET /api/leads/providers - Live status of Waterfall Enrichment providers (never fakes missing keys)
+  app.get('/api/leads/providers', (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    return res.json(getWaterfallProviderStatus());
+  });
+
+  // Reusable Company Batch Runner (shared by POST /api/leads/batch and LeadGen & Verify chat tool)
+  async function runCompanyBatchJob(
+    targets: Array<{ company: string; domain: string }>,
+    targetRoles: string[],
+    mode: ApiTierMode,
+    batchIndustry = '',
+  ) {
+    const ai = createGeminiClient();
+    if (!ai) {
+      throw { message: 'GEMINI_API_KEY is not configured on the server.', status: 500, code: 'MISSING_API_KEY', isQuotaExhausted: false };
+    }
+    let intelList: WebsiteIntel[] | undefined = targets.some((t) => normalizeDomain(t.domain))
+      ? await Promise.all(
+          targets.map((t) =>
+            normalizeDomain(t.domain)
+              ? fetchWebsiteIntel(t.company || t.domain, normalizeDomain(t.domain)).catch(() => ({
+                  domain: normalizeDomain(t.domain), emails: [], phones: [], socialLinks: [], jsonLdPeople: [], snippets: [], sourceUrls: [], newsItems: [],
+                }))
+              : Promise.resolve({
+                  domain: '', emails: [], phones: [], socialLinks: [], jsonLdPeople: [], snippets: [], sourceUrls: [], newsItems: [],
+                }),
+          ),
+        )
+      : undefined;
+
+    const buildPrompt = async (useSearchGrounding: boolean) => {
+      if (!useSearchGrounding) {
+        const missingIndices = targets.map((_t, idx) => (!intelList?.[idx]?.domain ? idx : -1)).filter((idx) => idx !== -1);
+        if (!intelList || missingIndices.length > 0) {
+          const toResolve = missingIndices.length > 0 ? missingIndices.map((i) => targets[i]) : targets;
+          const aiDomainSuggestions = await suggestCandidateDomainsWithAI(ai, toResolve, batchIndustry);
+          const fetched = await Promise.all(
+            toResolve.map((t, i) => fetchWebsiteIntel(t.company || t.domain, t.domain, aiDomainSuggestions[i] ?? [])),
+          );
+          if (!intelList) intelList = fetched;
+          else missingIndices.forEach((origIdx, i) => { intelList![origIdx] = fetched[i]; });
+        }
+      }
+      const targetList = targets.map((t, idx) => {
+        const intel = intelList?.[idx];
+        const locked = normalizeDomain(t.domain);
+        const base = `${idx + 1}. ${t.company || t.domain}${locked ? ` (LOCKED input domain: ${locked})` : ''}`;
+        if (!intel || (!intel.domain && !intel.snippets.length && !intel.emails.length)) return base;
+        return `${base}\n   - Locked/Verified Domain: ${locked || intel.domain || 'None verified'}\n   - Brand: ${intel.brandName || 'Unknown'}\n   - Public Emails: ${intel.emails.join(', ') || 'None'}\n   - Site Snippets: ${intel.snippets.join(' | ') || 'None'}`;
+      }).join('\n');
+      return `Research these ${targets.length} companies:\n${targetList}\n${batchIndustry ? `Industry: "${batchIndustry}".` : ''}\nTarget roles: ${targetRoles.join(', ')}.\nReturn ONLY a JSON array of ${targets.length} objects matching LEAD_RESULT_SCHEMA. Never fabricate names or fake emails. Keep LOCKED input domain strictly unchanged.`;
+    };
+
+    const { parsedData, modelUsed, grounded, fallbackApplied, groundingChunks, tierNotes } =
+      await executeWithFallback(ai, mode, buildPrompt, 'array', { type: Type.ARRAY, items: LEAD_RESULT_SCHEMA });
+    const items = Array.isArray(parsedData) ? parsedData : [];
+    const results = await Promise.all(
+      targets.map((target, idx) =>
+        sanitizeLeadGenResult((items[idx] ?? {}) as Record<string, unknown>, target, intelList?.[idx], groundingChunks, grounded, targetRoles, batchIndustry, false),
+      ),
+    );
+    for (const r of results) await saveLeadsToDatabase(r, batchIndustry);
+    return {
+      results,
+      meta: { modelUsed, grounded, fallbackApplied, tierNotes, persistedOnServer: true, providers: getWaterfallProviderStatus() },
+    };
+  }
+
+  // Reusable Speaker Discovery Engine (shared by POST /api/leads/speakers and LeadGen & Verify chat tool)
+  async function discoverSpeakersBatch(
+    speakers: Array<{ name: string; companyHint?: string; eventHint?: string; urlHint?: string }>,
+    eventContext = '',
+    mode: ApiTierMode = 'auto',
+  ) {
+    const ai = createGeminiClient();
+    if (!ai) {
+      throw { message: 'GEMINI_API_KEY is not configured on the server.', status: 500, code: 'MISSING_API_KEY', isQuotaExhausted: false };
+    }
+    const cleanSpeakers = speakers.slice(0, 4).filter((s) => s.name.trim().length >= 2);
+    const effectiveMode: ApiTierMode = mode === 'free' ? 'free' : 'paid';
+
+    const speakerSchema = {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          speakerName: { type: Type.STRING },
+          companyName: { type: Type.STRING },
+          domain: { type: Type.STRING },
+          role: { type: Type.STRING },
+          email: { type: Type.STRING },
+          linkedinUrl: { type: Type.STRING },
+          sourceUrl: { type: Type.STRING },
+          statusDetail: { type: Type.STRING },
+        },
+        required: ['speakerName', 'companyName', 'domain', 'role'],
+      },
+    };
+
+    const listText = cleanSpeakers
+      .map((s, idx) =>
+        `${idx + 1}. Speaker: "${s.name}"${s.companyHint ? ` | Company/Org hint: "${s.companyHint}"` : ''}${s.eventHint ? ` | Event hint: "${s.eventHint}"` : ''}${s.urlHint ? ` | URL hint: "${s.urlHint}"` : ''}`,
+      )
+      .join('\n');
+
+    const { parsedData, modelUsed, grounded, fallbackApplied, groundingChunks, tierNotes } = await executeWithFallback(
+      ai,
+      effectiveMode,
+      (useGrounding) => [
+        `Resolve each conference speaker below to their real current official company, official website domain, exact job title, LinkedIn URL, and any publicly listed business email.`,
+        eventContext ? `Conference / Event Context: "${eventContext}".` : '',
+        listText,
+        useGrounding
+          ? 'Use Google Search to verify each speaker against official event pages, company bio pages, and site:linkedin.com/in profiles.'
+          : 'Use only reliable known facts and provided hints. Leave domain/email blank if uncertain.',
+        'STRICT RULES: NEVER invent fake companies, domains, or emails. Return ONLY a JSON array matching the schema in the exact order listed.',
+      ].filter(Boolean).join('\n\n'),
+      'array',
+      speakerSchema,
+    );
+
+    const items = Array.isArray(parsedData) ? parsedData : [];
+    const results: LeadGenResult[] = [];
+    for (let i = 0; i < cleanSpeakers.length; i += 1) {
+      const input = cleanSpeakers[i];
+      const raw = (items[i] ?? {}) as Record<string, unknown>;
+      const companyName = typeof raw.companyName === 'string' && raw.companyName.trim()
+        ? raw.companyName.trim()
+        : (input.companyHint || 'Unresolved Company');
+      const resolvedDomain = normalizeDomain(raw.domain) || normalizeDomain(input.urlHint);
+      const role = typeof raw.role === 'string' && raw.role.trim() ? raw.role.trim() : 'Speaker';
+      const linkedinUrl = typeof raw.linkedinUrl === 'string' && raw.linkedinUrl.includes('linkedin.com') ? raw.linkedinUrl.trim() : undefined;
+      const sourceUrl = sanitizeSourceUrl(raw.sourceUrl, resolvedDomain);
+      const intel = resolvedDomain ? await fetchWebsiteIntel(companyName, resolvedDomain, [], false).catch(() => undefined) : undefined;
+      const finalDomain = resolvedDomain || intel?.domain || '';
+      const emailInfo = classifyAndSanitizeEmail(raw.email, finalDomain, intel?.emails ?? [], input.name);
+      const emailStatus = await verifyEmailStatus(emailInfo.email, emailInfo.type);
+
+      const leadItem: LeadItem = {
+        name: input.name,
+        role,
+        email_placeholder: emailInfo.email,
+        email_type: emailInfo.type,
+        sourceUrl: sourceUrl || (finalDomain ? `https://${finalDomain}` : ''),
+        linkedinUrl,
+        verifiedOnLinkedIn: Boolean(linkedinUrl),
+        email_verified_status: emailStatus,
+        enrichment_source: 'Google Grounding',
+      };
+
+      // Cascade Waterfall Enrichment (Apollo -> Snov -> QuickEnrich) for this specific speaker
+      const wfProviders = getWaterfallProviderStatus();
+      const usedSources = new Set<EnrichmentSource>(['Google Grounding']);
+      if (leadItem.email_type !== 'VERIFIED' || leadItem.email_verified_status === 'INVALID') {
+        let hits: WaterfallContact[] = [];
+        if (wfProviders.apollo) hits = await enrichWithApollo({ domain: finalDomain, company: companyName, fullName: input.name });
+        if (!hits.length && wfProviders.snov) hits = await enrichWithSnov({ domain: finalDomain, fullName: input.name });
+        if (!hits.length && wfProviders.quickEnrich) hits = await enrichWithQuickEnrich({ domain: finalDomain, company: companyName, fullName: input.name, linkedinUrl });
+        const best = hits.find((h) => h.email && !isIgnoredEmail(h.email));
+        if (best) {
+          leadItem.email_placeholder = best.email;
+          leadItem.email_type = 'VERIFIED';
+          leadItem.email_verified_status = best.verifiedStatus === 'verified_valid' ? 'VALID' : await verifyEmailStatus(best.email, 'VERIFIED');
+          leadItem.enrichment_source = best.source;
+          if (!leadItem.linkedinUrl && best.linkedinUrl) {
+            leadItem.linkedinUrl = best.linkedinUrl;
+            leadItem.verifiedOnLinkedIn = true;
+          }
+          if (!leadItem.role || leadItem.role === 'Speaker') leadItem.role = best.role || leadItem.role;
+          usedSources.add(best.source);
+        }
+      }
+
+      const resultObj: LeadGenResult = {
+        companyName,
+        domain: finalDomain,
+        speakerName: input.name,
+        eventContext: input.eventHint || eventContext || undefined,
+        leads: [leadItem],
+        companyIntel: {
+          websiteUrl: intel?.websiteUrl || (finalDomain ? `https://${finalDomain}` : undefined),
+          brandName: intel?.brandName,
+          redirectedDomain: intel?.redirectedDomain,
+          linkedinCompanyUrl: intel?.linkedinCompanyUrl,
+          verificationStage: finalDomain && leadItem.email_verified_status !== 'INVALID' ? 'SITE_AND_LINKEDIN_VERIFIED' : finalDomain ? 'SITE_VERIFIED_ROLES_MISSING' : 'UNVERIFIED',
+          enrichmentSources: Array.from(usedSources),
+          emails: intel?.emails ?? [],
+          phones: intel?.phones ?? [],
+          location: intel?.location,
+          socialLinks: intel?.socialLinks ?? [],
+          groundingSources: groundingChunks.flatMap((c) => c?.web?.uri ? [{ title: c.web.title || c.web.uri, url: c.web.uri }] : []).slice(0, 6),
+        },
+        statusDetail: typeof raw.statusDetail === 'string' && raw.statusDetail.trim()
+          ? raw.statusDetail.trim()
+          : `Speaker resolved to ${companyName}${finalDomain ? ` (${finalDomain})` : ''} via ${Array.from(usedSources).join(' + ')}`,
+      };
+      await saveLeadsToDatabase(resultObj, 'Speaker Discovery');
+      results.push(resultObj);
+    }
+
+    return {
+      results,
+      meta: { modelUsed, grounded, fallbackApplied, tierNotes, persistedOnServer: true, providers: getWaterfallProviderStatus() },
+    };
+  }
+
+  // POST /api/leads/speakers - Speaker Discovery Mode
+  app.post('/api/leads/speakers', async (req, res) => {
+    const mode = normalizeMode(req.body?.mode);
+    const eventContext = typeof req.body?.eventContext === 'string' ? req.body.eventContext.trim().slice(0, 240) : '';
+    const rawSpeakers = Array.isArray(req.body?.speakers) ? req.body.speakers : [];
+    const speakers = rawSpeakers
+      .slice(0, 4)
+      .map((s: Record<string, unknown>) => ({
+        name: typeof s?.name === 'string' ? s.name.trim() : '',
+        companyHint: typeof s?.companyHint === 'string' ? s.companyHint.trim() : '',
+        eventHint: typeof s?.eventHint === 'string' ? s.eventHint.trim() : '',
+        urlHint: typeof s?.urlHint === 'string' ? s.urlHint.trim() : '',
+      }))
+      .filter((s: { name: string }) => s.name.length >= 2);
+
+    if (speakers.length === 0) {
+      return res.status(400).json({ error: 'Provide at least one speaker name.' });
+    }
+    try {
+      const outcome = await discoverSpeakersBatch(speakers, eventContext, mode);
+      return res.json(outcome);
+    } catch (err: unknown) {
+      const parsedErr = (err as ParsedApiError)?.status ? (err as ParsedApiError) : parseGeminiError(err);
+      return res.status(parsedErr.status).json({
+        error: parsedErr.message,
+        status: parsedErr.status,
+        code: parsedErr.code,
+        isQuotaExhausted: parsedErr.isQuotaExhausted,
+        retryAfterSeconds: parsedErr.retryAfterSeconds,
+      });
+    }
+  });
+
   app.post('/api/leads/batch', async (req, res) => {
     const ai = createGeminiClient();
     if (!ai) {
@@ -5917,6 +6190,8 @@ For EACH company:
           grounded,
           fallbackApplied,
           tierNotes,
+          persistedOnServer: true,
+          providers: getWaterfallProviderStatus(),
         },
       });
     } catch (err: unknown) {

@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Shield, Users, Settings, Activity, Plus, Edit, Trash2, Save, X, LogOut } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Shield, Users, Plus, Edit, Trash2, LogOut } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
 interface AdminUser {
@@ -41,16 +41,20 @@ const ROLE_PRESETS: Record<string, { role: string; sections: string[] }> = {
 type View = 'list' | 'edit';
 
 const SCOPE_LABELS: Record<string, string> = {
-  github_repo: 'GitHub repo',
+  github_repo: 'GitHub Repo',
   gmail: 'Gmail',
   outlook: 'Outlook',
-  platform_ops: 'Platform ops (shows, pricing, leads)',
+  platform_ops: 'Platform Ops',
+  mailshake: 'Mailshake',
+  signnow: 'SignNow',
+  supabase: 'Supabase',
+  hostinger: 'Hostinger',
+  enrichment_apis: 'Enrichment APIs',
 };
 
 function AgentToolPermissionsPanel() {
   const [agents, setAgents] = useState<string[]>([]);
   const [scopes, setScopes] = useState<string[]>([]);
-  const [capable, setCapable] = useState<Record<string, string[]>>({});
   const [perms, setPerms] = useState<Record<string, string[]>>({});
   const [storage, setStorage] = useState('');
   const [msg, setMsg] = useState('');
@@ -65,7 +69,6 @@ function AgentToolPermissionsPanel() {
       if (!res.ok) throw new Error(body.error || 'Unable to load agent permissions.');
       setAgents(body.agents ?? []);
       setScopes(body.scopes ?? []);
-      setCapable(body.capable_scopes ?? {});
       setPerms(body.permissions ?? {});
       setStorage(body.storage ?? '');
     } catch (e) {
@@ -130,38 +133,42 @@ function AgentToolPermissionsPanel() {
       </div>
       {err && <p className="text-[10px] text-red-400 font-mono mb-2">{err}</p>}
       {msg && <p className="text-[10px] text-emerald-400 font-mono mb-2">{msg}</p>}
-      <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="border-b border-white/5">
-              <th className="text-[9px] text-slate-400 font-mono uppercase tracking-widest pb-2">Agent</th>
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Agent Tool Permissions Matrix"
+        className="overflow-x-auto rounded-lg border border-white/5"
+      >
+        <table className="w-full text-left border-separate border-spacing-0 min-w-[820px]">
+          <thead className="bg-[#0b0904]">
+            <tr>
+              <th className="sticky left-0 z-10 bg-[#0b0904] text-[9px] text-slate-400 font-mono uppercase tracking-widest py-2.5 px-3 border-b border-white/10">
+                Agent ({agents.length})
+              </th>
               {scopes.map((s) => (
-                <th key={s} className="text-[9px] text-slate-400 font-mono uppercase tracking-widest pb-2 text-center px-2">{SCOPE_LABELS[s] ?? s}</th>
+                <th key={s} className="text-[9px] text-slate-300 font-mono uppercase tracking-wider py-2.5 px-2 text-center border-b border-white/10 whitespace-nowrap">
+                  {SCOPE_LABELS[s] ?? s}
+                </th>
               ))}
             </tr>
           </thead>
           <tbody>
             {agents.map((agent) => (
-              <tr key={agent} className="border-b border-white/5">
-                <td className="py-2 text-[11px] text-white font-mono">{agent}</td>
-                {scopes.map((s) => {
-                  const allowed = (capable[agent] ?? []).includes(s);
-                  return (
-                    <td key={s} className="py-2 text-center">
-                      {allowed ? (
-                        <input
-                          type="checkbox"
-                          checked={(perms[agent] ?? []).includes(s)}
-                          onChange={() => toggle(agent, s)}
-                          aria-label={`${agent} ${s}`}
-                          className="w-3.5 h-3.5 accent-gold-400"
-                        />
-                      ) : (
-                        <span className="text-slate-700 text-[10px]">—</span>
-                      )}
-                    </td>
-                  );
-                })}
+              <tr key={agent} className="hover:bg-white/[0.03] transition-colors">
+                <th className="sticky left-0 z-10 bg-[#0f0c05] py-2.5 px-3 text-[11px] text-white font-mono font-semibold border-b border-white/5 whitespace-nowrap">
+                  {agent}
+                </th>
+                {scopes.map((s) => (
+                  <td key={s} className="py-2.5 px-2 text-center border-b border-white/5">
+                    <input
+                      type="checkbox"
+                      checked={(perms[agent] ?? []).includes(s)}
+                      onChange={() => toggle(agent, s)}
+                      aria-label={`${agent} ${SCOPE_LABELS[s] ?? s}`}
+                      className="w-3.5 h-3.5 accent-gold-400 cursor-pointer"
+                    />
+                  </td>
+                ))}
               </tr>
             ))}
           </tbody>
@@ -170,7 +177,7 @@ function AgentToolPermissionsPanel() {
     </div>
   );
 }
-export default function SuperAdmin({ role }: { role?: string | null }) {
+export default function SuperAdmin(_props: { role?: string | null; allowedSections?: string[] }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -188,7 +195,6 @@ export default function SuperAdmin({ role }: { role?: string | null }) {
   const [password, setPassword] = useState('');
 
   const activePreset = ROLE_PRESETS[preset];
-  const presetSections = activePreset ? activePreset.sections : [];
 
   const handlePresetChange = (value: string) => {
     setPreset(value as any);

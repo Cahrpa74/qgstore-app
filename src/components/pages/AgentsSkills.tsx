@@ -5,8 +5,11 @@ import {
   Bot,
   Check,
   Crosshair,
+  ExternalLink,
   FileText,
   MessageSquare,
+  Mic,
+  MicOff,
   Monitor,
   Paperclip,
   RefreshCw,
@@ -16,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import type { BrowserSpeechRecognition } from '../../types';
 
 type AgentName =
   | 'App Builder'
@@ -168,16 +172,16 @@ const AGENTS_META: AgentMeta[] = [
   {
     name: 'UI & 3D Designer',
     short: 'UI',
-    role: 'UI/UX & 3D Designer',
-    mission: 'Visual hierarchy, responsive dark-gold design system (Obsidian & Gold), WebGL office polish, and UI/UX Pro Max design system integration.',
+    role: 'UI/UX & 3D Designer (Full-Site)',
+    mission: 'Full-site design & code scope across Cahrpa74/qgstore-app (CSS, Tailwind, components, 2D/3D office, all subdomains), enforcing Impeccable anti-slop craft & Obsidian & Gold tokens.',
     accentBadge: 'bg-pink-500/15 text-pink-300 border-pink-400/30',
     accentBorder: 'border-pink-400/40',
     starterPrompts: [
-      'Audit our dashboard spacing and color contrast using the UI/UX Pro Max design system.',
-      'Propose layout improvements for the Pricing & Rates comparison cards using UI/UX Pro Max tokens.',
-      'Review the 2D/3D office floor for visual hierarchy and Keep-Alive layout compliance.',
+      'Audit our dashboard spacing, contrast, and craft floor using Impeccable guidelines.',
+      'Propose a targeted CSS or Tailwind refinement PR across the active layout.',
+      'Review the 3D Executive Villa floor for hierarchy, lighting, and WebGL fallback compliance.',
     ],
-    skillRefs: ['ui-ux-design-system', 'ui-ux-pro-max'],
+    skillRefs: ['impeccable', 'ui-ux-design-system', 'ui-ux-pro-max'],
   },
   {
     name: 'Security & Deploy',
@@ -316,11 +320,94 @@ export default function AgentsSkills() {
   const [sharing, setSharing] = useState(false);
   const [supportMode, setSupportMode] = useState(false);
   const [actionStates, setActionStates] = useState<Record<string, { status: 'running' | 'done' | 'error' | 'dismissed'; text: string }>>({});
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const voiceBaseDraftRef = useRef('');
+  const [listening, setListening] = useState(false);
+  const [voiceLang, setVoiceLang] = useState<'en-US' | 'ar-EG'>(() => {
+    try {
+      return window.localStorage.getItem('qgstore_voice_lang') === 'ar-EG' ? 'ar-EG' : 'en-US';
+    } catch {
+      return 'en-US';
+    }
+  });
+
+  const stopVoice = useCallback(() => {
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // Ignore stop errors if already stopped.
+    }
+    recognitionRef.current = null;
+    setListening(false);
+  }, []);
+
+  const toggleVoiceLang = () => {
+    const next: 'en-US' | 'ar-EG' = voiceLang === 'en-US' ? 'ar-EG' : 'en-US';
+    if (listening) stopVoice();
+    setVoiceLang(next);
+    try {
+      window.localStorage.setItem('qgstore_voice_lang', next);
+    } catch {
+      // Ignore storage errors.
+    }
+  };
+
+  const toggleVoice = () => {
+    if (listening) {
+      stopVoice();
+      return;
+    }
+    setAttachError('');
+    const SpeechCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechCtor) {
+      setAttachError('Voice recognition is not supported in this browser. Use Chrome or Edge.');
+      return;
+    }
+    try {
+      const recognition = new SpeechCtor();
+      recognition.lang = voiceLang;
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      voiceBaseDraftRef.current = draft.trim() ? `${draft.trim()} ` : '';
+      recognition.onresult = (event) => {
+        let finalChunk = '';
+        let interimChunk = '';
+        for (let i = 0; i < event.results.length; i += 1) {
+          const piece = event.results[i]?.[0]?.transcript ?? '';
+          if (event.results[i]?.isFinal) finalChunk += piece;
+          else interimChunk += piece;
+        }
+        const combined = `${voiceBaseDraftRef.current}${finalChunk}${interimChunk}`.slice(0, 4000);
+        setDraft(combined);
+      };
+      recognition.onerror = (event) => {
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          setAttachError('Microphone permission denied. Enable mic access in your browser.');
+        } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
+          setAttachError(`Voice input error: ${event.error}`);
+        }
+        setListening(false);
+        recognitionRef.current = null;
+      };
+      recognition.onend = () => {
+        setListening(false);
+        recognitionRef.current = null;
+      };
+      recognitionRef.current = recognition;
+      setListening(true);
+      recognition.start();
+    } catch {
+      setListening(false);
+      recognitionRef.current = null;
+      setAttachError('Unable to start voice recognition.');
+    }
+  };
 
   const stopShare = useCallback(() => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
+    window.__qgLiveScreenActive = false;
     setSharing(false);
     setSupportMode(false);
   }, []);
@@ -328,6 +415,13 @@ export default function AgentsSkills() {
   useEffect(() => () => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
+    window.__qgLiveScreenActive = false;
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // Ignore unmount stop errors.
+    }
+    recognitionRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -348,6 +442,7 @@ export default function AgentsSkills() {
       streamRef.current?.getTracks().forEach((track) => track.stop());
       streamRef.current = stream;
       stream.getVideoTracks()[0]?.addEventListener('ended', stopShare);
+      window.__qgLiveScreenActive = true;
       setSharing(true);
     } catch (err) {
       const denied = err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'AbortError');
@@ -595,6 +690,7 @@ export default function AgentsSkills() {
   };
 
   const sendMessage = async (textToSend: string) => {
+    if (listening) stopVoice();
     const sendAttachments = attachments;
     const notes = sendAttachments.map((a) => a.note).filter(Boolean).join('. ');
     const trimmed = [textToSend.trim(), notes].filter(Boolean).join('\n\n').slice(0, 4000);
@@ -816,7 +912,7 @@ export default function AgentsSkills() {
                   </span>
                   {activeMeta.skillRefs?.length && (
                     <span className="px-2 py-0.5 rounded-full border border-gold-400/30 bg-gold-500/10 text-[9px] font-mono text-gold-300 uppercase tracking-tighter">
-                      UI/UX Pro Max
+                      Impeccable Active
                     </span>
                   )}
                   <span className="text-[10px] font-mono text-slate-500">
@@ -849,6 +945,14 @@ export default function AgentsSkills() {
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-sky-500/30 bg-sky-500/10 text-[10px] font-mono text-sky-300 hover:bg-sky-500/20 disabled:opacity-50"
               >
                 <Check className="w-3 h-3" /> Done
+              </button>
+              <button
+                type="button"
+                onClick={() => window.open(window.location.href, 'qg_agent_chat', 'width=520,height=820')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-white/10 bg-white/5 text-[10px] font-mono text-slate-200 hover:border-gold-400/40 hover:text-gold-300 transition-colors"
+                title="Open chat in a pop-out window"
+              >
+                <ExternalLink className="w-3 h-3" /> Pop-Out
               </button>
               <button
                 type="button"
@@ -1079,9 +1183,38 @@ export default function AgentsSkills() {
                 value={draft}
                 onChange={(e) => setDraft(e.target.value.slice(0, 4000))}
                 onKeyDown={handleKeyDown}
-                placeholder={`Message ${activeMeta.name} directly… (Enter to send, Shift+Enter for new line)`}
-                className="flex-1 resize-none rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-gold-400/50 focus:ring-1 focus:ring-gold-400/30"
+                dir={voiceLang === 'ar-EG' ? 'auto' : 'ltr'}
+                placeholder={listening ? `Listening (${voiceLang})… speak your order clearly` : `Message ${activeMeta.name} directly… (Enter to send, Shift+Enter for new line)`}
+                className={cn(
+                  'flex-1 resize-none rounded-xl border bg-white/[0.04] px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-gold-400/50 focus:ring-1 focus:ring-gold-400/30',
+                  listening ? 'border-emerald-400/60 ring-1 ring-emerald-400/30' : 'border-white/10',
+                )}
               />
+              <div className="flex flex-col gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={toggleVoice}
+                  aria-pressed={listening}
+                  title={listening ? 'Stop voice dictation' : `Speak prompt (${voiceLang})`}
+                  className={cn(
+                    'h-[24px] px-2.5 rounded-lg border text-[10px] font-mono font-bold inline-flex items-center justify-center gap-1 transition-colors',
+                    listening
+                      ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-300 animate-pulse'
+                      : 'border-white/10 bg-white/5 text-slate-200 hover:border-gold-400/40 hover:text-gold-300',
+                  )}
+                >
+                  {listening ? <MicOff className="w-3 h-3" /> : <Mic className="w-3 h-3" />}
+                  {listening ? 'Stop' : 'Mic'}
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleVoiceLang}
+                  title="Toggle voice recognition language (English US / Egyptian Arabic)"
+                  className="h-[18px] px-2 rounded border border-white/10 bg-black/40 text-[9px] font-mono uppercase tracking-wider text-gold-300 hover:border-gold-400/40 transition-colors"
+                >
+                  {voiceLang === 'ar-EG' ? 'AR-EG' : 'EN-US'}
+                </button>
+              </div>
               <button
                 type="submit"
                 disabled={sending || (!draft.trim() && attachments.length === 0)}

@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef, FormEvent } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
-import { Search, ShieldCheck, Globe, Mail, Link2, Activity, Upload, Download, FileSpreadsheet, AlertTriangle, X, Square, Phone, MapPin, ExternalLink, RotateCcw, Briefcase, CheckCircle2, Menu, BarChart3, Users, Settings, Copy, Trash2, Play, Save, LayoutDashboard, LockKeyhole, LogOut, RefreshCw } from 'lucide-react';
+import { Search, ShieldCheck, Globe, Mail, Link2, Activity, Upload, Download, FileSpreadsheet, AlertTriangle, X, Square, Phone, MapPin, ExternalLink, RotateCcw, Briefcase, CheckCircle2, Menu, LockKeyhole, LogOut, RefreshCw, Mic } from 'lucide-react';
 import { cn } from './lib/utils';
-import { ApiTierMode, LeadGenResult, Lead, CompanyIntel } from './types';
+import { ApiTierMode, LeadGenResult, Lead, SpeakerInput, WaterfallProviderStatus } from './types';
 import { leadGenService, TargetInput } from './lib/gemini';
-import { persistenceService, supabase } from './lib/supabase';
+import { persistenceService } from './lib/supabase';
 import Sidebar from './components/Sidebar';
 
 const OFFICE_ROUTE = '/ops-cahrpa';
@@ -37,15 +37,13 @@ const SECTION_IDS: SectionId[] = [
   'superadmin',
 ];
 
-// Backend sections (OFFICE_SECTIONS in server.ts) use snake_case; frontend uses compact ids.
-const BACKEND_SECTION_OF: Record<SectionId, string> = {
-  digitaloffice: 'digital_office',
-  leadgen: 'radar_leadgen',
-  showops: 'show_operations',
-  pricing: 'pricing_rates',
-  agents: 'agents_skills',
-  superadmin: 'super_admin',
-};
+const DigitalOffice = React.lazy(() => import('./components/DigitalOffice'));
+const ShowOperations = React.lazy(() => import('./components/pages/ShowOperations'));
+const PricingRates = React.lazy(() => import('./components/pages/PricingRates'));
+const AgentsSkills = React.lazy(() => import('./components/pages/AgentsSkills'));
+const SuperAdmin = React.lazy(() => import('./components/pages/SuperAdmin'));
+
+// --- Components ---
 
 const FRONTEND_SECTION_OF: Record<string, SectionId> = {
   digital_office: 'digitaloffice',
@@ -62,26 +60,6 @@ const mapBackendToFrontendSections = (sections: unknown): SectionId[] => {
     .filter((s): s is string => typeof s === 'string' && s in FRONTEND_SECTION_OF)
     .map((s) => FRONTEND_SECTION_OF[s]);
 };
-
-const DigitalOffice = React.lazy(() => import('./components/DigitalOffice'));
-const ShowOperations = React.lazy(() => import('./components/pages/ShowOperations'));
-const PricingRates = React.lazy(() => import('./components/pages/PricingRates'));
-const AgentsSkills = React.lazy(() => import('./components/pages/AgentsSkills'));
-const SuperAdmin = React.lazy(() => import('./components/pages/SuperAdmin'));
-
-function isOfficeRoute() {
-  return window.location.pathname.replace(/\/+$/, '') === OFFICE_ROUTE;
-}
-
-// Supabase client configured via import.meta.env.VITE_SUPABASE_URL and import.meta.env.VITE_SUPABASE_ANON_KEY
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-
-if (!supabaseUrl || !supabaseAnonKey) {
-  console.warn('[FRONTEND SUPABASE] Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY env vars');
-}
-
-// --- Components ---
 
 const sanitizeExternalUrl = (rawUrl?: string): string | null => {
   if (!rawUrl) return null;
@@ -150,35 +128,6 @@ const scoreExportEmail = (email: string): number => {
   return localPart.includes('.') || localPart.includes('_') ? 105 : 100;
 };
 
-const NavBadge = ({ label, count }: { label: string; count: number }) => (
-  <motion.div
-    initial={{ opacity: 0, y: 10 }}
-    animate={{ opacity: 1, y: 0 }}
-    className="flex items-center gap-1 px-3 py-1.5 rounded-full border border-white/10 bg-white/5 text-[9px] font-mono font-bold uppercase tracking-tighter text-gold-300"
-  >
-    <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-    <span>{label}</span>
-    <span className="bg-gold-900/50 px-1.5 py-0.5 rounded text-gold-400 border border-gold-500/30">{count}</span>
-  </motion.div>
-);
-
-const StatCard = ({ label, value, icon: Icon, color = 'cyan' }: { label: string; value: string | number; icon: React.ElementType; color?: string }) => (
-  <motion.div
-    whileHover={{ y: -4 }}
-    className="glass-card p-4 border-l-4"
-  >
-    <div className="flex items-center justify-between">
-      <div>
-        <p className="text-[9px] font-mono text-slate-500 uppercase tracking-wider mb-1">{label}</p>
-        <p className="text-xl font-mono font-bold text-white">{value}</p>
-      </div>
-      <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: color === 'cyan' ? 'rgba(34,211,238,0.15)' : color === 'emerald' ? 'rgba(16,185,129,0.15)' : 'rgba(168,85,247,0.15)' }}>
-        <Icon className="w-4 h-4" style={{ color: color === 'cyan' ? '#22d3ee' : color === 'emerald' ? '#10b981' : '#a855f7' }} />
-      </div>
-    </div>
-  </motion.div>
-);
-
 const normalizeAndSortEmails = (rawList: string[]): string[] => {
   const seen = new Set<string>();
   const cleanList: string[] = [];
@@ -233,6 +182,22 @@ const LeadCard: React.FC<{ lead: Lead }> = ({ lead }) => {
                {(lead.verifiedOnLinkedIn || safeLinkedinUrl) && (
                  <span className="text-[8px] font-mono px-1.5 py-0.5 rounded border border-sky-500/30 bg-sky-500/10 text-sky-300 uppercase tracking-wider">
                    LinkedIn
+                 </span>
+               )}
+               {lead.enrichment_source && (
+                 <span
+                   className={cn(
+                     "text-[8px] font-mono px-1.5 py-0.5 rounded border uppercase tracking-wider",
+                     lead.enrichment_source === 'Apollo'
+                       ? "border-violet-500/30 bg-violet-500/10 text-violet-300"
+                       : lead.enrichment_source === 'Snov'
+                         ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                         : lead.enrichment_source === 'QuickEnrich'
+                           ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                           : "border-cyan-500/30 bg-cyan-500/10 text-cyan-300",
+                   )}
+                 >
+                   {lead.enrichment_source}
                  </span>
                )}
             </div>
@@ -321,7 +286,16 @@ interface ApiAlert {
   message: string;
 }
 
+const escapeCsvCell = (val: unknown) => {
+  if (val === null || val === undefined) return '';
+  const str = String(val).replace(/"/g, '""');
+  return /[",\n\r]/.test(str) ? `"${str}"` : str;
+};
+
 const LeadFinder = () => {
+  const [discoveryMode, setDiscoveryMode] = useState<'companies' | 'speakers'>('companies');
+  const [eventContext, setEventContext] = useState('');
+  const [providers, setProviders] = useState<WaterfallProviderStatus | null>(null);
   const [bulkInput, setBulkInput] = useState('');
   const [roles, setRoles] = useState('CEO, Owner, Marketing Manager');
   const [researcherEmail, setResearcherEmail] = useState('');
@@ -342,6 +316,14 @@ const LeadFinder = () => {
   const abortRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const exhibitorFileRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void leadGenService.getProviderStatus().then((st) => {
+      if (active) setProviders(st);
+    });
+    return () => { active = false; };
+  }, []);
 
   // Exhibitor Extractor state
   const [showExhibitorExtractor, setShowExhibitorExtractor] = useState(false);
@@ -563,7 +545,7 @@ const LeadFinder = () => {
     const rolesArray = roles.split(',').map(r => r.trim()).filter(r => r !== '');
     let detectedIndustry = isFresh ? '' : batchIndustry;
 
-    if (targets.length > 0 && (isFresh || !detectedIndustry)) {
+    if (targets.length > 0 && discoveryMode === 'companies' && (isFresh || !detectedIndustry)) {
       setAnalyzingIndustry(true);
       try {
         const ctx = await leadGenService.analyzeBatchContext(targets.slice(0, 12), rolesArray, apiMode);
@@ -582,7 +564,6 @@ const LeadFinder = () => {
     const CHUNK_SIZE = 3;
 
     const parseTargetInput = (target: string): TargetInput => {
-      // Explicit domain format: "Company | domain.com" — lock domain 100%, never guess
       const pipeIdx = target.indexOf('|');
       if (pipeIdx !== -1) {
         return {
@@ -594,6 +575,16 @@ const LeadFinder = () => {
       return {
         company: looksLikeDomain ? target.split('.')[0] : target,
         domain: looksLikeDomain ? target : '',
+      };
+    };
+
+    const parseSpeakerInput = (line: string): SpeakerInput => {
+      const parts = line.split('|').map((p) => p.trim());
+      return {
+        name: parts[0] || line.trim(),
+        companyHint: parts[1] || '',
+        urlHint: parts[2] || '',
+        eventHint: eventContext.trim() || undefined,
       };
     };
 
@@ -623,12 +614,15 @@ const LeadFinder = () => {
           throw new Error('BATCH_ABORTED');
         }
         try {
-          const response = await leadGenService.findLeadsBatch(chunkTargets, rolesArray, apiMode, detectedIndustry);
+          const response = discoveryMode === 'speakers'
+            ? await leadGenService.discoverSpeakersBatch(chunkNames.map(parseSpeakerInput), eventContext.trim(), apiMode)
+            : await leadGenService.findLeadsBatch(chunkTargets, rolesArray, apiMode, detectedIndustry);
           if (response.meta) {
+            if (response.meta.providers) setProviders(response.meta.providers);
             setActiveTierInfo(
               response.meta.grounded
-                ? `${response.meta.modelUsed} · Grounded`
-                : `${response.meta.modelUsed} · Multi-Tool Verified`
+                ? `${response.meta.modelUsed} · Grounded Waterfall`
+                : `${response.meta.modelUsed} · Waterfall Verified`
             );
           }
           return response.results;
@@ -679,56 +673,7 @@ const LeadFinder = () => {
       try {
         const batchResults = await fetchChunkWithRetry(chunkInputs, chunkRaw);
         currentResults.push(...batchResults);
-
-        // Persist each fetched result to extracted_leads table immediately after processing
-        for (const result of batchResults) {
-          const companyName = result.companyName || result.domain || 'Unknown';
-          const domain = result.domain || '';
-          const companyIntel: CompanyIntel = result.companyIntel || ({} as CompanyIntel);
-          const websiteUrl = companyIntel.websiteUrl || (domain ? `https://${domain}` : '');
-          const phones = Array.isArray(companyIntel.phones) ? companyIntel.phones.join(' | ') : '';
-
-          if (!supabase) {
-            console.warn('[FRONTEND SUPABASE] Supabase client not configured. Skipping insert.');
-            continue;
-          }
-
-          const rows = (result.leads || []).map((lead) => ({
-            event_name: companyName,
-            company_name: companyName,
-            domain: domain,
-            website_url: websiteUrl,
-            contact_name: lead.name || '',
-            job_title: lead.role || '',
-            email: lead.email_placeholder || '',
-            phone: phones,
-            booth: '',
-            source: lead.sourceUrl || websiteUrl || '',
-            status: result.statusDetail || 'new',
-          }));
-
-          const insertRows = rows.length > 0 ? rows : [{
-            event_name: companyName,
-            company_name: companyName,
-            domain: domain,
-            website_url: websiteUrl,
-            contact_name: '',
-            job_title: '',
-            email: '',
-            phone: phones,
-            booth: '',
-            source: websiteUrl || '',
-            status: result.statusDetail || 'new',
-          }];
-
-          const { error } = await supabase.from('extracted_leads').insert(insertRows);
-
-          if (error) {
-            console.error(`[FRONTEND SUPABASE] Insert error for ${domain}: message="${error.message}", code="${error.code}", details="${error.details}"`);
-          } else {
-            console.log(`[FRONTEND SUPABASE] Inserted ${insertRows.length} row(s) for ${domain}`);
-          }
-        }
+        // Server handles deduplicated persistence to extracted_leads via service role key.
         setResults(prev => {
           if (modeType !== 'reverify_incomplete') {
             return [...prev, ...batchResults];
@@ -946,6 +891,7 @@ const LeadFinder = () => {
             'Email Category': singleLeadEmail ? classifyEmailCategory(singleLeadEmail) : 'Unavailable',
             'Email Type': singleLeadEmail ? (lead.email_type || 'VERIFIED') : 'UNAVAILABLE',
             'Email Verification Status': lead.email_verified_status || '',
+            'Enrichment Source': lead.enrichment_source || '',
             'Lead Name': lead.name || '',
             'Role': lead.role || '',
             'Lead LinkedIn': lead.linkedinUrl || '',
@@ -979,6 +925,7 @@ const LeadFinder = () => {
               'Email Category': classifyEmailCategory(singleEmail),
               'Email Type': 'VERIFIED_PUBLIC',
               'Email Verification Status': '',
+              'Enrichment Source': 'Google Grounding',
               'Lead Name': '',
               'Role': '',
               'Lead LinkedIn': '',
@@ -1009,6 +956,7 @@ const LeadFinder = () => {
             'Email Category': 'None',
             'Email Type': 'UNAVAILABLE',
             'Email Verification Status': '',
+            'Enrichment Source': '',
             'Lead Name': '',
             'Role': '',
             'Lead LinkedIn': '',
@@ -1055,6 +1003,7 @@ const LeadFinder = () => {
     'Email Category',
     'Email Type',
     'Email Verification Status',
+    'Enrichment Source',
     'Lead Name',
     'Role',
     'Lead LinkedIn',
@@ -1098,19 +1047,9 @@ const LeadFinder = () => {
     const allRows = buildExportRows(false);
     if (allRows.length === 0) return;
 
-    const escapeCSV = (val: unknown) => {
-      if (val === null || val === undefined) return '';
-      let str = String(val);
-      str = str.replace(/"/g, '""');
-      if (/[",\n\r]/.test(str)) {
-        str = `"${str}"`;
-      }
-      return str;
-    };
-
     const csvRows = [
       EXPORT_HEADERS.join(','),
-      ...allRows.map(item => EXPORT_HEADERS.map(h => escapeCSV(item[h])).join(','))
+      ...allRows.map(item => EXPORT_HEADERS.map(h => escapeCsvCell(item[h])).join(','))
     ];
 
     // Prepend UTF-8 BOM so Microsoft Excel preserves international characters cleanly
@@ -1161,19 +1100,9 @@ const LeadFinder = () => {
     });
     if (validRows.length === 0) return;
 
-    const escapeCSV = (val: unknown) => {
-      if (val === null || val === undefined) return '';
-      let str = String(val);
-      str = str.replace(/"/g, '\\\"');
-      if (/[",\n\r]/.test(str)) {
-        str = '"' + str + '"';
-      }
-      return str;
-    };
-
     const csvRows = [
       EXPORT_HEADERS.join(','),
-      ...validRows.map(item => EXPORT_HEADERS.map(h => escapeCSV(item[h])).join(','))
+      ...validRows.map(item => EXPORT_HEADERS.map(h => escapeCsvCell(item[h])).join(','))
     ];
 
     const csvContent = '\uFEFF' + csvRows.join('\n');
@@ -1194,8 +1123,70 @@ const LeadFinder = () => {
     <div className="grid grid-cols-12 gap-6 items-start h-full">
       {/* Left Search Sidebar */}
       <aside className="col-span-12 lg:col-span-3 space-y-6 lg:h-[calc(100vh-180px)] lg:sticky lg:top-24">
-        <div className="glass-panel p-5">
-           <h3 className="text-xs font-bold text-white mb-4 uppercase tracking-[0.2em]">Bulk Discovery</h3>
+        <div className="glass-panel p-5 space-y-4">
+           <div className="flex items-center justify-between gap-2">
+             <h3 className="text-xs font-bold text-white uppercase tracking-[0.2em]">
+               {discoveryMode === 'speakers' ? 'Speaker Discovery' : 'Waterfall Discovery'}
+             </h3>
+           </div>
+
+           {/* Discovery Mode Toggle */}
+           <div role="tablist" aria-label="LeadGen discovery mode" className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-black/40 border border-white/10">
+             <button
+               type="button"
+               role="tab"
+               aria-selected={discoveryMode === 'companies'}
+               onClick={() => setDiscoveryMode('companies')}
+               className={cn(
+                 "py-1.5 px-2 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5",
+                 discoveryMode === 'companies'
+                   ? "bg-gold-500/20 text-gold-300 border border-gold-400/40"
+                   : "text-slate-400 hover:text-white border border-transparent",
+               )}
+             >
+               <Briefcase className="w-3 h-3" /> Companies
+             </button>
+             <button
+               type="button"
+               role="tab"
+               aria-selected={discoveryMode === 'speakers'}
+               onClick={() => setDiscoveryMode('speakers')}
+               className={cn(
+                 "py-1.5 px-2 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5",
+                 discoveryMode === 'speakers'
+                   ? "bg-cyan-500/20 text-cyan-300 border border-cyan-400/40"
+                   : "text-slate-400 hover:text-white border border-transparent",
+               )}
+             >
+               <Mic className="w-3 h-3" /> Speakers
+             </button>
+           </div>
+
+           {/* Live Waterfall Provider Status */}
+           <div className="flex flex-wrap gap-1.5 pt-0.5">
+             {[
+               { label: 'Google Grounding', on: providers?.googleGrounding ?? false },
+               { label: 'Apollo', on: providers?.apollo ?? false },
+               { label: 'Snov', on: providers?.snov ?? false },
+               { label: 'QuickEnrich', on: providers?.quickEnrich ?? false },
+               { label: 'DNS/MX', on: providers?.dnsMx ?? true },
+             ].map((p) => (
+               <span
+                 key={p.label}
+                 className={cn(
+                   "inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[8px] font-mono uppercase tracking-wider",
+                   p.on
+                     ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                     : "border-white/10 bg-white/[0.02] text-slate-500",
+                 )}
+                 title={p.on ? `${p.label} active` : `${p.label} env key not configured`}
+               >
+                 <span className={cn("w-1 h-1 rounded-full", p.on ? "bg-emerald-400" : "bg-slate-600")} />
+                 {p.label}
+               </span>
+             ))}
+           </div>
+
            <form onSubmit={handleSearch} className="space-y-4">
               <div>
                 <label className="text-[10px] text-slate-500 uppercase block mb-1.5 font-mono">Researcher Identity (Email)</label>
@@ -1235,9 +1226,24 @@ const LeadFinder = () => {
                 </AnimatePresence>
               </div>
 
+              {discoveryMode === 'speakers' && (
+                <div>
+                  <label className="text-[10px] text-slate-500 uppercase block mb-1.5 font-mono">Event / URL Context (Optional)</label>
+                  <input
+                    type="text"
+                    value={eventContext}
+                    onChange={(e) => setEventContext(e.target.value)}
+                    placeholder="e.g. CES 2027 or https://event.com/speakers"
+                    className="w-full input-dark text-xs font-mono"
+                  />
+                </div>
+              )}
+
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-[10px] text-slate-500 uppercase font-mono">Targets (One per line)</label>
+                  <label className="text-[10px] text-slate-500 uppercase font-mono">
+                    {discoveryMode === 'speakers' ? 'Speakers (One per line)' : 'Targets (One per line)'}
+                  </label>
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
@@ -1263,7 +1269,7 @@ const LeadFinder = () => {
                     setBulkInput(e.target.value);
                     if (hasSubmitted && e.target.value.trim()) setTargetError('');
                   }}
-                  placeholder={"google.com\nMicrosoft\napple.io"}
+                  placeholder={discoveryMode === 'speakers' ? "Jane Doe | Acme Corp | acme.com\nJohn Smith | Event Name\nSara Ali" : "google.com\nMicrosoft\napple.io"}
                   className={cn(
                     "w-full input-dark resize-none custom-scrollbar",
                     targetError && "border-rose-500/50 bg-rose-500/5 focus:border-rose-500"
@@ -2040,7 +2046,6 @@ export default function App() {
   const [officeAuthChecked, setOfficeAuthChecked] = useState(false);
   const [officeRole, setOfficeRole] = useState<string>('');
   const [officeAllowedSections, setOfficeAllowedSections] = useState<SectionId[]>([]);
-  const [officeUserId, setOfficeUserId] = useState<string | null>(null);
   const [officeUserEmail, setOfficeUserEmail] = useState<string | null>(null);
   const [officeUserName, setOfficeUserName] = useState<string | null>(null);
   const [officeLoginError, setOfficeLoginError] = useState('');
@@ -2066,7 +2071,6 @@ export default function App() {
           setOfficeAuthed(payload.authenticated === true);
           setOfficeRole(typeof payload.role === 'string' ? payload.role : '');
           setOfficeAllowedSections(mapBackendToFrontendSections(payload.allowed_sections));
-          setOfficeUserId(typeof payload.userId === 'string' ? payload.userId : null);
           setOfficeUserEmail(typeof payload.email === 'string' ? payload.email : null);
           setOfficeUserName(typeof payload.name === 'string' ? payload.name : null);
         }
@@ -2119,7 +2123,6 @@ export default function App() {
       setOfficeAuthed(true);
       setOfficeRole(typeof payload.role === 'string' ? payload.role : '');
       setOfficeAllowedSections(mapBackendToFrontendSections(payload.allowed_sections));
-      setOfficeUserId(typeof payload.userId === 'string' ? payload.userId : null);
       setOfficeUserEmail(typeof payload.email === 'string' ? payload.email : null);
       setOfficeUserName(typeof payload.name === 'string' ? payload.name : null);
       setLoginUsername('');
@@ -2145,7 +2148,6 @@ export default function App() {
     setOfficeAuthed(false);
     setOfficeRole('');
     setOfficeAllowedSections([]);
-    setOfficeUserId(null);
     setOfficeUserEmail(null);
     setOfficeUserName(null);
     setLoginUsername('');
@@ -2314,7 +2316,6 @@ export default function App() {
               onToggle={() => setSidebarOpen((prev) => !prev)}
               role={officeRole}
               allowedSections={effectiveAllowedSections}
-              lockedSection={subdomainSection}
             />
             <div
               className={cn(
