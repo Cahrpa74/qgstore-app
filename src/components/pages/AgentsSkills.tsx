@@ -1,14 +1,19 @@
-import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertCircle,
   Bot,
   Check,
+  Crosshair,
+  FileText,
   MessageSquare,
+  Monitor,
+  Paperclip,
   RefreshCw,
   Send,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
@@ -32,12 +37,108 @@ interface AgentState {
   updated_at: string;
 }
 
+interface ActionPreview {
+  id: string;
+  type: string;
+  agent: string;
+  summary: string;
+  payload_preview: Record<string, unknown>;
+  required_scope: string;
+  missing_env: string[];
+  expires_at: string;
+}
+
+interface DraftAttachment {
+  id: string;
+  kind: 'image' | 'text';
+  name: string;
+  size: number;
+  mime?: string;
+  data?: string; // base64 (images)
+  text?: string; // extracted text
+  preview?: string; // data URL thumbnail
+  note?: string; // appended to the message text
+}
+
 interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   createdAt: string;
   provider?: string;
+  attachmentNames?: string[];
+  actions?: ActionPreview[];
+}
+
+const MAX_ATTACHMENTS = 4;
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_TOTAL_IMAGE_BYTES = 9 * 1024 * 1024; // keeps the JSON body under the server's 15mb limit
+const MAX_TEXT_CHARS = 20000;
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+const TEXT_EXTS = ['csv', 'txt', 'md', 'json', 'css', 'html', 'htm', 'js', 'jsx', 'ts', 'tsx', 'java', 'xml', 'yml', 'yaml'];
+const ACCEPT_ATTR = '.png,.jpg,.jpeg,.webp,.csv,.xlsx,.docx,.txt,.css,.html,.js,.ts,.java,.json';
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function readAsDataUrl(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('Unable to read file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Extracts text from a .docx (zip) using the built-in DecompressionStream; no fake output. */
+async function extractDocxText(file: File): Promise<string> {
+  if (typeof DecompressionStream === 'undefined') {
+    throw new Error('DOCX is not supported in this browser (no DecompressionStream). Export as TXT instead.');
+  }
+  const buf = new Uint8Array(await file.arrayBuffer());
+  const view = new DataView(buf.buffer);
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('Not a valid DOCX file.');
+  const entries = view.getUint16(eocd + 10, true);
+  let ptr = view.getUint32(eocd + 16, true);
+  for (let n = 0; n < entries; n++) {
+    if (view.getUint32(ptr, true) !== 0x02014b50) break;
+    const method = view.getUint16(ptr + 10, true);
+    const compSize = view.getUint32(ptr + 20, true);
+    const nameLen = view.getUint16(ptr + 28, true);
+    const extraLen = view.getUint16(ptr + 30, true);
+    const commentLen = view.getUint16(ptr + 32, true);
+    const localOffset = view.getUint32(ptr + 42, true);
+    const entryName = new TextDecoder().decode(buf.subarray(ptr + 46, ptr + 46 + nameLen));
+    if (entryName === 'word/document.xml') {
+      const lhNameLen = view.getUint16(localOffset + 26, true);
+      const lhExtraLen = view.getUint16(localOffset + 28, true);
+      const start = localOffset + 30 + lhNameLen + lhExtraLen;
+      const raw = buf.subarray(start, start + compSize);
+      let xmlBytes: Uint8Array;
+      if (method === 0) xmlBytes = raw;
+      else if (method === 8) {
+        const stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+        xmlBytes = new Uint8Array(await new Response(stream).arrayBuffer());
+      } else throw new Error('Unsupported DOCX compression method.');
+      const xml = new TextDecoder().decode(xmlBytes);
+      return xml
+        .replace(/<w:tab\/>/g, '\t')
+        .replace(/<\/w:p>/g, '\n')
+        .replace(/<w:br\/>/g, '\n')
+        .replace(/<[^>]+>/g, '')
+        .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
+        .trim();
+    }
+    ptr += 46 + nameLen + extraLen + commentLen;
+  }
+  throw new Error('DOCX has no readable document body.');
 }
 
 interface AgentMeta {
@@ -207,6 +308,199 @@ export default function AgentsSkills() {
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [now, setNow] = useState(Date.now());
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
+  const [attachError, setAttachError] = useState('');
+  const [sharing, setSharing] = useState(false);
+  const [supportMode, setSupportMode] = useState(false);
+  const [actionStates, setActionStates] = useState<Record<string, { status: 'running' | 'done' | 'error' | 'dismissed'; text: string }>>({});
+
+  const stopShare = useCallback(() => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+    setSharing(false);
+    setSupportMode(false);
+  }, []);
+
+  useEffect(() => () => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (sharing && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+      void videoRef.current.play().catch(() => undefined);
+    }
+  }, [sharing]);
+
+  const startShare = async () => {
+    setAttachError('');
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      setAttachError('Screen sharing is not supported in this browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = stream;
+      stream.getVideoTracks()[0]?.addEventListener('ended', stopShare);
+      setSharing(true);
+    } catch (err) {
+      const denied = err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'AbortError');
+      setAttachError(denied ? 'Screen share was cancelled or permission was denied.' : 'Unable to start screen share.');
+    }
+  };
+
+  const addAttachment = (item: DraftAttachment): boolean => {
+    let ok = true;
+    setAttachments((prev) => {
+      const imageBytes = prev.filter((a) => a.kind === 'image').reduce((sum, a) => sum + a.size, 0);
+      if (prev.length >= MAX_ATTACHMENTS) {
+        setAttachError(`You can attach at most ${MAX_ATTACHMENTS} files per message.`);
+        ok = false;
+        return prev;
+      }
+      if (item.kind === 'image' && imageBytes + item.size > MAX_TOTAL_IMAGE_BYTES) {
+        setAttachError('Total image size per message is limited to 9 MB.');
+        ok = false;
+        return prev;
+      }
+      return [...prev, item];
+    });
+    return ok;
+  };
+
+  const handleFilesSelected = async (files: FileList | null) => {
+    if (!files) return;
+    setAttachError('');
+    for (const file of Array.from(files)) {
+      const ext = file.name.includes('.') ? file.name.split('.').pop()!.toLowerCase() : '';
+      if (file.size > MAX_FILE_BYTES) {
+        setAttachError(`${file.name} is larger than 5 MB.`);
+        continue;
+      }
+      try {
+        const id = `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        if (IMAGE_TYPES.includes(file.type)) {
+          const dataUrl = await readAsDataUrl(file);
+          addAttachment({ id, kind: 'image', name: file.name, size: file.size, mime: file.type, data: dataUrl.split(',')[1] || '', preview: dataUrl });
+        } else if (ext === 'xlsx') {
+          const XLSX = await import('xlsx');
+          const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+          const text = wb.SheetNames.slice(0, 3)
+            .map((sheet) => `## Sheet: ${sheet}\n${XLSX.utils.sheet_to_csv(wb.Sheets[sheet])}`)
+            .join('\n\n')
+            .slice(0, MAX_TEXT_CHARS);
+          if (!text.trim()) throw new Error('Spreadsheet has no readable cells.');
+          addAttachment({ id, kind: 'text', name: file.name, size: file.size, text });
+        } else if (ext === 'docx') {
+          const text = (await extractDocxText(file)).slice(0, MAX_TEXT_CHARS);
+          if (!text) throw new Error('DOCX has no readable text.');
+          addAttachment({ id, kind: 'text', name: file.name, size: file.size, text });
+        } else if (TEXT_EXTS.includes(ext)) {
+          const text = (await file.text()).slice(0, MAX_TEXT_CHARS);
+          if (!text.trim()) throw new Error('File is empty.');
+          addAttachment({ id, kind: 'text', name: file.name, size: file.size, text });
+        } else {
+          setAttachError(`${file.name}: unsupported file type.`);
+        }
+      } catch (err) {
+        setAttachError(`${file.name}: ${err instanceof Error ? err.message : 'could not be read.'}`);
+      }
+    }
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handlePreviewClick = async (event: ReactMouseEvent<HTMLVideoElement>) => {
+    if (!supportMode) return;
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) return;
+    const rect = video.getBoundingClientRect();
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    const scale = Math.min(rect.width / vw, rect.height / vh); // object-contain
+    const offsetX = (rect.width - vw * scale) / 2;
+    const offsetY = (rect.height - vh * scale) / 2;
+    const sx = (event.clientX - rect.left - offsetX) / scale;
+    const sy = (event.clientY - rect.top - offsetY) / scale;
+    if (sx < 0 || sy < 0 || sx > vw || sy > vh) return;
+    const x = Math.round(sx);
+    const y = Math.round(sy);
+    const k = Math.min(1, 1280 / vw);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(vw * k);
+    canvas.height = Math.round(vh * k);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const cx = x * k;
+    const cy = y * k;
+    const r = Math.max(14, canvas.width * 0.015);
+    ctx.lineWidth = Math.max(3, canvas.width * 0.003);
+    ctx.strokeStyle = '#facc15';
+    ctx.shadowColor = 'rgba(0,0,0,0.8)';
+    ctx.shadowBlur = 6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.moveTo(cx - r * 1.6, cy);
+    ctx.lineTo(cx + r * 1.6, cy);
+    ctx.moveTo(cx, cy - r * 1.6);
+    ctx.lineTo(cx, cy + r * 1.6);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    const label = `(${x}, ${y})`;
+    ctx.font = `bold ${Math.max(14, Math.round(canvas.width * 0.014))}px monospace`;
+    const tw = ctx.measureText(label).width;
+    const lx = Math.min(cx + r + 6, canvas.width - tw - 10);
+    const ly = Math.max(cy - r - 6, 22);
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillRect(lx - 4, ly - 16, tw + 8, 22);
+    ctx.fillStyle = '#facc15';
+    ctx.fillText(label, lx, ly);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    const base64 = dataUrl.split(',')[1] || '';
+    const size = Math.floor((base64.length * 3) / 4);
+    if (size > MAX_FILE_BYTES) {
+      setAttachError('Captured frame is too large; share a smaller window.');
+      return;
+    }
+    setAttachError('');
+    addAttachment({
+      id: `att-${Date.now()}`,
+      kind: 'image',
+      name: `screen-point-${x}x${y}.jpg`,
+      size,
+      mime: 'image/jpeg',
+      data: base64,
+      preview: dataUrl,
+      note: `User pointed at (${x}, ${y}) of ${vw}x${vh} screen`,
+    });
+  };
+
+  const handleActionDecision = async (action: ActionPreview, dismiss: boolean) => {
+    setActionStates((prev) => ({ ...prev, [action.id]: { status: 'running', text: dismiss ? 'Dismissing…' : 'Executing…' } }));
+    try {
+      const response = await fetch('/api/office/agent-execute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ action_id: action.id, dismiss }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (dismiss) {
+        setActionStates((prev) => ({ ...prev, [action.id]: { status: 'dismissed', text: 'Dismissed.' } }));
+        return;
+      }
+      if (!response.ok) throw new Error(payload.error || `Execution failed (${response.status}).`);
+      setActionStates((prev) => ({ ...prev, [action.id]: { status: 'done', text: String(payload.result || 'Executed.') } }));
+    } catch (err) {
+      setActionStates((prev) => ({ ...prev, [action.id]: { status: 'error', text: err instanceof Error ? err.message : 'Execution failed.' } }));
+    }
+  };
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 5000);
@@ -301,8 +595,10 @@ export default function AgentsSkills() {
   };
 
   const sendMessage = async (textToSend: string) => {
-    const trimmed = textToSend.trim();
-    if (!trimmed || sending) return;
+    const sendAttachments = attachments;
+    const notes = sendAttachments.map((a) => a.note).filter(Boolean).join('. ');
+    const trimmed = [textToSend.trim(), notes].filter(Boolean).join('\n\n').slice(0, 4000);
+    if ((!trimmed && sendAttachments.length === 0) || sending) return;
 
     const targetAgent = selectedAgent;
     const priorHistory = (chatsByAgent[targetAgent] ?? []).slice(-14).map((m) => ({
@@ -313,8 +609,9 @@ export default function AgentsSkills() {
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
       role: 'user',
-      content: trimmed,
+      content: trimmed || 'Please review the attached file(s).',
       createdAt: new Date().toISOString(),
+      attachmentNames: sendAttachments.length ? sendAttachments.map((a) => a.name) : undefined,
     };
 
     setChatsByAgent((prev) => ({
@@ -322,6 +619,8 @@ export default function AgentsSkills() {
       [targetAgent]: [...(prev[targetAgent] ?? []), userMsg],
     }));
     setDraft('');
+    setAttachments([]);
+    setAttachError('');
     setChatError('');
     setSending(true);
 
@@ -334,6 +633,11 @@ export default function AgentsSkills() {
           agent_name: targetAgent,
           message: trimmed,
           history: priorHistory,
+          attachments: sendAttachments.map((a) =>
+            a.kind === 'image'
+              ? { kind: 'image', name: a.name, mime: a.mime, data: a.data }
+              : { kind: 'text', name: a.name, text: a.text },
+          ),
         }),
       });
       const payload = await response.json().catch(() => ({}));
@@ -350,6 +654,7 @@ export default function AgentsSkills() {
         content: replyText || 'Received. Share more specifics so I can execute the next step.',
         createdAt: new Date().toISOString(),
         provider: typeof payload.provider === 'string' ? payload.provider : undefined,
+        actions: Array.isArray(payload.action_previews) ? (payload.action_previews as ActionPreview[]) : undefined,
       };
       setChatsByAgent((prev) => ({
         ...prev,
@@ -603,6 +908,60 @@ export default function AgentsSkills() {
                   >
                     {msg.content}
                   </div>
+                  {msg.attachmentNames?.length ? (
+                    <div className="mt-1 flex flex-wrap gap-1 justify-end">
+                      {msg.attachmentNames.map((n, i) => (
+                        <span key={`${n}-${i}`} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-gold-400/25 bg-gold-500/10 text-[10px] font-mono text-gold-300">
+                          <Paperclip className="w-2.5 h-2.5" /> {n}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                  {msg.actions?.map((action) => {
+                    const st = actionStates[action.id];
+                    const blocked = action.missing_env.length > 0;
+                    return (
+                      <div key={action.id} className="mt-2 max-w-[85%] w-full rounded-xl border border-gold-400/30 bg-gold-500/[0.06] p-3 text-[11px] text-slate-200">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-bold uppercase tracking-wider text-gold-300">Action preview · {action.type}</span>
+                          <span className="font-mono text-[10px] text-slate-400">scope: {action.required_scope}</span>
+                        </div>
+                        <p className="mt-1.5 text-white">{action.summary}</p>
+                        <pre className="mt-2 max-h-40 overflow-auto rounded-lg bg-black/40 border border-white/10 p-2 text-[10px] font-mono whitespace-pre-wrap break-words text-slate-300">
+                          {JSON.stringify(action.payload_preview, null, 2)}
+                        </pre>
+                        {blocked && (
+                          <p className="mt-2 text-[10px] font-mono text-amber-300">
+                            Not configured on server: {action.missing_env.join(', ')}. Execution will fail until set.
+                          </p>
+                        )}
+                        {st && st.status !== 'running' ? (
+                          <p className={cn('mt-2 text-[11px] font-mono', st.status === 'done' ? 'text-emerald-300' : st.status === 'error' ? 'text-rose-300' : 'text-slate-400')}>
+                            {st.text}
+                          </p>
+                        ) : (
+                          <div className="mt-2.5 flex gap-2">
+                            <button
+                              type="button"
+                              disabled={st?.status === 'running'}
+                              onClick={() => void handleActionDecision(action, false)}
+                              className="px-3 py-1.5 rounded-lg bg-gold-500 text-black font-bold text-[11px] hover:bg-gold-400 disabled:opacity-50"
+                            >
+                              {st?.status === 'running' ? 'Working…' : 'Approve & Execute'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={st?.status === 'running'}
+                              onClick={() => void handleActionDecision(action, true)}
+                              className="px-3 py-1.5 rounded-lg border border-white/15 bg-white/5 text-[11px] text-slate-200 hover:border-rose-400/40 disabled:opacity-50"
+                            >
+                              Dismiss
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                   <span className="mt-1 px-1 text-[10px] font-mono text-slate-500">
                     {msg.role === 'user' ? 'You' : activeMeta.name}
                     {msg.provider ? ` · ${msg.provider}` : ''}
@@ -627,7 +986,94 @@ export default function AgentsSkills() {
           )}
 
           <form onSubmit={handleSubmit} className="p-4 border-t border-white/10 bg-black/40">
+            {sharing && (
+              <div className="mb-3 rounded-xl border border-gold-400/30 bg-black/50 p-2">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase text-emerald-300">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> Live screen
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSupportMode((v) => !v)}
+                      className={cn(
+                        'inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-mono',
+                        supportMode ? 'border-gold-400/60 bg-gold-500/20 text-gold-200' : 'border-white/10 bg-white/5 text-slate-300',
+                      )}
+                    >
+                      <Crosshair className="w-3 h-3" /> Support Mode (Click to Point): {supportMode ? 'ON' : 'OFF'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={stopShare}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-500/40 bg-rose-500/10 text-[10px] font-mono text-rose-300"
+                    >
+                      <X className="w-3 h-3" /> Stop Share
+                    </button>
+                  </div>
+                </div>
+                <video
+                  ref={videoRef}
+                  muted
+                  playsInline
+                  onClick={(e) => void handlePreviewClick(e)}
+                  className={cn('w-full max-h-48 rounded-lg bg-black object-contain', supportMode ? 'cursor-crosshair ring-1 ring-gold-400/60' : '')}
+                />
+              </div>
+            )}
+            {attachments.length > 0 && (
+              <div className="mb-2 flex flex-wrap gap-2">
+                {attachments.map((a) => (
+                  <span key={a.id} className="inline-flex items-center gap-2 pl-1.5 pr-1 py-1 rounded-lg border border-white/10 bg-white/[0.05] text-[10px] font-mono text-slate-200 max-w-[220px]">
+                    {a.kind === 'image' && a.preview ? (
+                      <img src={a.preview} alt={a.name} className="w-8 h-8 rounded object-cover shrink-0" />
+                    ) : (
+                      <FileText className="w-4 h-4 text-gold-300 shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {a.name}
+                      <span className="text-slate-500"> · {formatBytes(a.size)}</span>
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${a.name}`}
+                      onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== a.id))}
+                      className="p-0.5 rounded hover:bg-white/10 text-slate-400 hover:text-rose-300"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            {attachError && <p className="mb-2 text-[11px] font-mono text-rose-300">{attachError}</p>}
             <div className="flex items-end gap-2.5">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept={ACCEPT_ATTR}
+                className="hidden"
+                onChange={(e) => void handleFilesSelected(e.target.files)}
+              />
+              <div className="flex flex-col gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="h-[19px] px-2.5 rounded-lg border border-white/10 bg-white/5 text-[10px] font-mono text-slate-200 inline-flex items-center gap-1 hover:border-gold-400/40"
+                  title="Images (PNG/JPG/WEBP), CSV, XLSX, DOCX, TXT, CSS, HTML, JS, TS, JAVA, JSON — up to 5 MB, 4 files"
+                >
+                  <Paperclip className="w-3 h-3" /> Attach File / Screenshot
+                </button>
+                <button
+                  type="button"
+                  disabled={sharing}
+                  onClick={() => void startShare()}
+                  className="h-[19px] px-2.5 rounded-lg border border-white/10 bg-white/5 text-[10px] font-mono text-slate-200 inline-flex items-center gap-1 hover:border-gold-400/40 disabled:opacity-40"
+                >
+                  <Monitor className="w-3 h-3" /> Live Screen
+                </button>
+              </div>
               <textarea
                 rows={2}
                 value={draft}
@@ -638,7 +1084,7 @@ export default function AgentsSkills() {
               />
               <button
                 type="submit"
-                disabled={sending || !draft.trim()}
+                disabled={sending || (!draft.trim() && attachments.length === 0)}
                 className="h-10 px-4 rounded-xl bg-gold-500 text-black font-bold text-xs inline-flex items-center gap-1.5 hover:bg-gold-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0"
               >
                 <Send className="w-3.5 h-3.5" /> Send

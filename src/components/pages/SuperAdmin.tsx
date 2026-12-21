@@ -39,6 +39,137 @@ const ROLE_PRESETS: Record<string, { role: string; sections: string[] }> = {
 };
 
 type View = 'list' | 'edit';
+
+const SCOPE_LABELS: Record<string, string> = {
+  github_repo: 'GitHub repo',
+  gmail: 'Gmail',
+  outlook: 'Outlook',
+  platform_ops: 'Platform ops (shows, pricing, leads)',
+};
+
+function AgentToolPermissionsPanel() {
+  const [agents, setAgents] = useState<string[]>([]);
+  const [scopes, setScopes] = useState<string[]>([]);
+  const [capable, setCapable] = useState<Record<string, string[]>>({});
+  const [perms, setPerms] = useState<Record<string, string[]>>({});
+  const [storage, setStorage] = useState('');
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    setErr('');
+    try {
+      const res = await fetch('/api/office/agent-permissions', { credentials: 'same-origin', cache: 'no-store' });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || 'Unable to load agent permissions.');
+      setAgents(body.agents ?? []);
+      setScopes(body.scopes ?? []);
+      setCapable(body.capable_scopes ?? {});
+      setPerms(body.permissions ?? {});
+      setStorage(body.storage ?? '');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Unable to load agent permissions.');
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const toggle = (agent: string, scope: string) => {
+    setMsg('');
+    setPerms((prev) => {
+      const cur = prev[agent] ?? [];
+      return { ...prev, [agent]: cur.includes(scope) ? cur.filter((s) => s !== scope) : [...cur, scope] };
+    });
+  };
+
+  const save = async () => {
+    setBusy(true);
+    setErr('');
+    setMsg('');
+    try {
+      const res = await fetch('/api/office/agent-permissions', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        body: JSON.stringify({ permissions: perms }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || 'Unable to save permissions.');
+      setPerms(body.permissions ?? perms);
+      setStorage(body.storage ?? storage);
+      setMsg('Permissions saved.');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Unable to save permissions.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="glass-panel p-4">
+      <div className="flex items-center justify-between mb-3 gap-3">
+        <div>
+          <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-white">Agent Tool Permissions</h3>
+          <p className="text-[9px] text-slate-500 font-mono mt-1">
+            Default is no access. Write actions always require your approval in chat.
+            {storage ? ` Storage: ${storage === 'supabase' ? 'Supabase' : 'server file / memory (run supabase_agent_permissions.sql for persistence)'}.` : ''}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={save}
+          disabled={busy}
+          className="px-3 py-2 bg-gold-500 hover:bg-gold-400 text-black font-mono font-bold text-[11px] uppercase tracking-tighter rounded-lg disabled:opacity-50 shrink-0"
+        >
+          {busy ? 'Saving…' : 'Save'}
+        </button>
+      </div>
+      {err && <p className="text-[10px] text-red-400 font-mono mb-2">{err}</p>}
+      {msg && <p className="text-[10px] text-emerald-400 font-mono mb-2">{msg}</p>}
+      <div className="overflow-x-auto">
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr className="border-b border-white/5">
+              <th className="text-[9px] text-slate-400 font-mono uppercase tracking-widest pb-2">Agent</th>
+              {scopes.map((s) => (
+                <th key={s} className="text-[9px] text-slate-400 font-mono uppercase tracking-widest pb-2 text-center px-2">{SCOPE_LABELS[s] ?? s}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {agents.map((agent) => (
+              <tr key={agent} className="border-b border-white/5">
+                <td className="py-2 text-[11px] text-white font-mono">{agent}</td>
+                {scopes.map((s) => {
+                  const allowed = (capable[agent] ?? []).includes(s);
+                  return (
+                    <td key={s} className="py-2 text-center">
+                      {allowed ? (
+                        <input
+                          type="checkbox"
+                          checked={(perms[agent] ?? []).includes(s)}
+                          onChange={() => toggle(agent, s)}
+                          aria-label={`${agent} ${s}`}
+                          className="w-3.5 h-3.5 accent-gold-400"
+                        />
+                      ) : (
+                        <span className="text-slate-700 text-[10px]">—</span>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
 export default function SuperAdmin({ role }: { role?: string | null }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(false);
@@ -529,6 +660,8 @@ export default function SuperAdmin({ role }: { role?: string | null }) {
           </div>
         </div>
       </div>
+
+      <AgentToolPermissionsPanel />
     </div>
   );
 }

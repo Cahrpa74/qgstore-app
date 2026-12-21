@@ -14,7 +14,7 @@ type AgentName =
   | 'Sales Agent'
   | 'Client Closer & Follow-Up';
 type AgentStatus = 'idle' | 'working' | 'error' | 'done';
-type CameraPreset = 'overview' | 'desks' | 'lounge' | 'faceToFace';
+type CameraPreset = 'overview' | 'walk';
 
 interface AgentState {
   agent_name: AgentName;
@@ -87,9 +87,9 @@ type ShowFilter = 'all' | 'unworked' | 'alarm' | 'cancellation' | 'mailshake';
 const SCENE_WIDTH = 1600;
 const SCENE_HEIGHT = 720;
 const DigitalOffice3D = lazy(() => import('./DigitalOffice3D'));
-const DESK_XS = [220, 606, 994, 1380, 220, 606, 994, 1380];
-const DESK_YS = [84, 84, 84, 84, 279, 279, 279, 279];
-const LOUNGE_XS = [140, 320, 500, 620, 985, 1100, 1210, 1430];
+const DESK_XS = [200, 500, 800, 1100, 1400, 350, 650, 950, 1250];
+const DESK_YS = [84, 84, 84, 84, 84, 279, 279, 279, 279];
+const LOUNGE_XS = [130, 240, 350, 460, 570, 1000, 1110, 1210, 1440];
 const AGENT_NAMES: AgentName[] = [
   'App Builder',
   'Security & Deploy',
@@ -117,6 +117,7 @@ const AVATARS = [
   { coat: '#bd7045', trim: '#f0c879', hair: '#342934', skin: '#e4ad85', accent: '#ffb46f' },
   { coat: '#bd8b38', trim: '#f3d37d', hair: '#28242b', skin: '#d99c7d', accent: '#f0c75b' },
   { coat: '#416d91', trim: '#9ac9da', hair: '#302b31', skin: '#e2ae90', accent: '#7fc7d6' },
+  { coat: '#7a5fa8', trim: '#d2c0f2', hair: '#2b2230', skin: '#dba685', accent: '#b79af0' },
 ];
 
 const STATUS_COLORS: Record<AgentStatus, string> = {
@@ -387,7 +388,7 @@ function drawScene(ctx: CanvasRenderingContext2D, agents: AgentState[], position
   ctx.font = '10px monospace';
   ctx.fillStyle = '#80959b';
   ctx.textAlign = 'right';
-  ctx.fillText('NIGHT SHIFT · 08 AGENTS', SCENE_WIDTH - 34, 30);
+  ctx.fillText('NIGHT SHIFT · 09 AGENTS', SCENE_WIDTH - 34, 30);
   ctx.textAlign = 'left';
 
   for (let x = 0; x < SCENE_WIDTH; x += 56) {
@@ -642,6 +643,7 @@ export default function DigitalOffice() {
     'Security & Deploy': [],
     'UI & 3D Designer': [],
     'AI Architect & Scout': [],
+    'LeadGen & Verify': [],
     'Locator': [],
     'Pricing': [],
     'Sales Agent': [],
@@ -652,6 +654,7 @@ export default function DigitalOffice() {
     'Security & Deploy': '',
     'UI & 3D Designer': '',
     'AI Architect & Scout': '',
+    'LeadGen & Verify': '',
     'Locator': '',
     'Pricing': '',
     'Sales Agent': '',
@@ -675,7 +678,7 @@ export default function DigitalOffice() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [floorMode, setFloorMode] = useState<'2d' | '3d'>('2d');
   const [floorFallbackMessage, setFloorFallbackMessage] = useState('');
-  const [cameraPreset, setCameraPreset] = useState<CameraPreset>('overview');
+  const [cameraPreset, setCameraPreset] = useState<CameraPreset>('walk');
   const [resetViewToken, setResetViewToken] = useState(0);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [commandNotice, setCommandNotice] = useState('');
@@ -755,6 +758,7 @@ export default function DigitalOffice() {
       'Security & Deploy': [],
       'UI & 3D Designer': [],
       'AI Architect & Scout': [],
+      'LeadGen & Verify': [],
       'Locator': [],
       'Pricing': [],
       'Sales Agent': [],
@@ -765,6 +769,7 @@ export default function DigitalOffice() {
       'Security & Deploy': '',
       'UI & 3D Designer': '',
       'AI Architect & Scout': '',
+      'LeadGen & Verify': '',
       'Locator': '',
       'Pricing': '',
       'Sales Agent': '',
@@ -1552,15 +1557,13 @@ export default function DigitalOffice() {
             {floorMode === '3d' && (
               <>
                 <div className="office-camera-presets" role="group" aria-label="3D camera presets">
+                  <button type="button" aria-pressed={cameraPreset === 'walk'} onClick={() => handleCameraPreset('walk')}>Walk Inside (FPS)</button>
                   <button type="button" aria-pressed={cameraPreset === 'overview'} onClick={() => handleCameraPreset('overview')}>Overview</button>
-                  <button type="button" aria-pressed={cameraPreset === 'desks'} onClick={() => handleCameraPreset('desks')}>Desks</button>
-                  <button type="button" aria-pressed={cameraPreset === 'lounge'} onClick={() => handleCameraPreset('lounge')}>Lounge</button>
-                  <button type="button" aria-pressed={cameraPreset === 'faceToFace'} onClick={() => handleCameraPreset('faceToFace')}>Face-to-Face</button>
                 </div>
                 <button
                   type="button"
                   className="office-floor-reset"
-                  onClick={() => handleCameraPreset('overview')}
+                  onClick={() => setResetViewToken((token) => token + 1)}
                 >
                   <RotateCcw size={11} /> Reset View
                 </button>
@@ -1574,7 +1577,7 @@ export default function DigitalOffice() {
             <canvas
               ref={canvasRef}
               className="office-canvas"
-              aria-label="Animated pixel-art office showing eight agents at their desks or in the lounge"
+              aria-label="Animated pixel-art office showing nine agents at their desks or in the lounge"
             />
           ) : (
             <Suspense fallback={<div className="office-3d-loading" role="status">LOADING 3D FLOOR…</div>}>
@@ -1582,6 +1585,7 @@ export default function DigitalOffice() {
                 agents={agents}
                 selectedAgent={selectedAgent}
                 cameraPreset={cameraPreset}
+                activity={activityLog}
                 resetViewToken={resetViewToken}
                 onSelectAgent={handleSelectAgent}
                 onFallback={() => {
