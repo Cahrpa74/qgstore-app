@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# agent permission fallback store
+/data/agent-permissions.json
