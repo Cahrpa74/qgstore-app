@@ -8,7 +8,9 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const defaultApiUrl = 'http://127.0.0.1:3000/api/agent-status';
 const defaultSiteUrl = 'https://qgstore.shop';
 const loopIntervalMs = 15 * 60 * 1000;
-const requestTimeoutMs = 10000;
+const requestTimeoutMs = 20000;
+const siteAttempts = 3;
+const userAgent = 'QGStore-Security-Watchdog/1.0 (+https://qgstore.shop)';
 const checkedHeaders = [
   'x-frame-options',
   'x-content-type-options',
@@ -53,14 +55,21 @@ async function fetchWithTimeout(url, options = {}) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), requestTimeoutMs);
   try {
-    return await fetch(url, { ...options, signal: controller.signal });
+    return await fetch(url, {
+      ...options,
+      headers: { 'User-Agent': userAgent, Accept: '*/*', ...(options.headers || {}) },
+      signal: controller.signal,
+    });
   } finally {
     clearTimeout(timeout);
   }
 }
 
 async function postStatus(apiUrl, apiKey, status, currentTask) {
-  if (!apiKey) throw new Error('OFFICE_API_KEY is required to post watchdog status.');
+  if (!apiKey) {
+    console.warn('[Watchdog] OFFICE_API_KEY not set; skipping status post.');
+    return;
+  }
 
   const response = await fetchWithTimeout(apiUrl, {
     method: 'POST',
@@ -82,6 +91,19 @@ async function postStatus(apiUrl, apiKey, status, currentTask) {
 }
 
 async function checkSite(siteUrl) {
+  let result;
+  for (let attempt = 1; attempt <= siteAttempts; attempt += 1) {
+    result = await checkSiteOnce(siteUrl);
+    if (result.statusCode !== null && result.statusCode < 500) return result;
+    if (attempt < siteAttempts) {
+      console.error(`[Watchdog] Attempt ${attempt}/${siteAttempts} failed (${result.error || `HTTP ${result.statusCode}`}); retrying.`);
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, attempt * 3000));
+    }
+  }
+  return result;
+}
+
+async function checkSiteOnce(siteUrl) {
   const startedAt = performance.now();
   try {
     const response = await fetchWithTimeout(siteUrl);
@@ -101,7 +123,7 @@ async function checkSite(siteUrl) {
       statusCode: null,
       responseTimeMs: Math.round(performance.now() - startedAt),
       missingHeaders: checkedHeaders,
-      error: error.message,
+      error: error.cause?.code ? `${error.message} (${error.cause.code})` : error.message,
     };
   }
 }
@@ -151,7 +173,9 @@ async function checkRecentErrors() {
 }
 
 function summarizeReport(site, log) {
-  const siteStatus = site.statusCode === null ? 'unreachable' : `HTTP ${site.statusCode}`;
+  const siteStatus = site.statusCode === null
+    ? `unreachable${site.error ? ` [${site.error}]` : ''}`
+    : `HTTP ${site.statusCode}`;
   const parts = [`Site ${siteStatus} in ${site.responseTimeMs}ms`];
   if (site.missingHeaders.length) {
     parts.push(`missing headers: ${site.missingHeaders.join(', ')}`);
@@ -232,7 +256,8 @@ async function main() {
 
   if (!loop) {
     const result = await runWatchdog(config);
-    if (result.status === 'error' || result.postFailed) process.exitCode = 1;
+    // A failed status post is only a warning; exit status reflects site health.
+    if (result.status === 'error') process.exitCode = 1;
     return;
   }
 

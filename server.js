@@ -3955,7 +3955,7 @@ async function startServer() {
   const app = express();
   app.set("trust proxy", 1);
   app.use((_req, res, next) => {
-    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     next();
@@ -4190,7 +4190,7 @@ async function startServer() {
     const configured = isOfficeAuthConfigured();
     const securityHeaders = {
       "x-content-type-options": "nosniff",
-      "x-frame-options": "DENY",
+      "x-frame-options": "SAMEORIGIN",
       "strict-transport-security": isProduction ? "max-age=31536000; includeSubDomains" : "disabled (dev)",
       "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss: https:;",
       "referrer-policy": "no-referrer",

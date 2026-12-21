@@ -11,7 +11,7 @@ type AgentName =
   | 'Pricing'
   | 'Sales Agent'
   | 'Client Closer & Follow-Up';
-type CameraPreset = 'overview' | 'desks' | 'lounge';
+type CameraPreset = 'overview' | 'desks' | 'lounge' | 'faceToFace';
 
 interface AgentState {
   agent_name: AgentName;
@@ -53,6 +53,7 @@ const CAMERA_PRESETS: Record<CameraPreset, {
   overview: { azimuth: 0, polar: 0.9, distance: 39, target: [0, 0.45, 0] },
   desks: { azimuth: 0, polar: 0.76, distance: 36, target: [0, 0.5, -1.2] },
   lounge: { azimuth: 0, polar: 1.02, distance: 34, target: [0, 0.45, 2.35] },
+  faceToFace: { azimuth: 0, polar: 0.9, distance: 39, target: [0, 0.45, 0] },
 };
 
 function makeMaterial(color: THREE.ColorRepresentation, options: THREE.MeshStandardMaterialParameters = {}) {
@@ -728,6 +729,12 @@ export default function DigitalOffice3D({
     const deskPositions = new Map<string, number>();
     let focusedAgentName: AgentName | null = null;
     let lastSelectedAgent = selectedAgentRef.current;
+    const faceOffset = new THREE.Vector3();
+    const faceLook = new THREE.Vector3(0, 1.7, 0);
+    const faceDesired = new THREE.Vector3();
+    const faceForward = new THREE.Vector3();
+    const heldKeys = new Set<string>();
+    let faceInitialized = false;
     let lastResetViewToken = resetViewTokenRef.current;
     const focusTarget = new THREE.Vector3();
     const scene = new THREE.Scene();
@@ -1235,11 +1242,44 @@ export default function DigitalOffice3D({
           cameraTarget.set(preset.target[0], preset.target[1], preset.target[2]);
           focusedAgentName = null;
           lastSelectedAgent = selectedAgentRef.current;
+          faceOffset.set(0, 0, 0);
         }
         if (selectedAgentRef.current !== lastSelectedAgent) {
           lastSelectedAgent = selectedAgentRef.current;
           focusedAgentName = lastSelectedAgent;
+          faceOffset.set(0, 0, 0);
         }
+        const faceMode = cameraPresetRef.current === 'faceToFace';
+        if (faceMode) {
+          const target = agentGroups.get(selectedAgentRef.current);
+          if (target) {
+            const step = delta * 0.006;
+            if (heldKeys.has('w') || heldKeys.has('arrowup')) faceOffset.z -= step;
+            if (heldKeys.has('s') || heldKeys.has('arrowdown')) faceOffset.z += step;
+            if (heldKeys.has('a') || heldKeys.has('arrowleft')) faceOffset.x -= step;
+            if (heldKeys.has('d') || heldKeys.has('arrowright')) faceOffset.x += step;
+            faceOffset.x = THREE.MathUtils.clamp(faceOffset.x, -6, 6);
+            faceOffset.z = THREE.MathUtils.clamp(faceOffset.z, -1.2, 6);
+            // Avatars face their local +z axis; stand in front of them at eye level.
+            faceForward.set(0, 0, 1).applyQuaternion(target.quaternion);
+            faceDesired.set(
+              target.position.x + faceForward.x * 2.4 + faceOffset.x,
+              1.75,
+              target.position.z + faceForward.z * 2.4 + faceOffset.z,
+            );
+            if (!faceInitialized) {
+              faceInitialized = true;
+              faceLook.set(target.position.x, 1.7, target.position.z);
+            }
+            const ease = 1 - Math.exp(-delta * 0.005);
+            camera.position.lerp(faceDesired, ease);
+            faceLook.lerp(faceDesired.set(target.position.x, 1.7, target.position.z), ease);
+            camera.lookAt(faceLook);
+          }
+        } else {
+          faceInitialized = false;
+        }
+        if (!faceMode) {
         if (focusedAgentName) {
           const x = deskPositions.get(focusedAgentName) ?? 0;
           focusTarget.set(
@@ -1256,6 +1296,7 @@ export default function DigitalOffice3D({
           cameraDistance += (framingDistance - cameraDistance) * (1 - Math.exp(-delta * 0.003));
         }
         updateCamera();
+        }
 
         agentsRef.current.forEach((agent, index) => {
           const avatar = agentGroups.get(agent.agent_name);
@@ -1358,9 +1399,29 @@ export default function DigitalOffice3D({
         }
         frame = window.requestAnimationFrame(animate);
       };
+      const handleKeyDown = (event: KeyboardEvent) => {
+        if (cameraPresetRef.current !== 'faceToFace') return;
+        const tag = (event.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        const key = event.key.toLowerCase();
+        if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
+          heldKeys.add(key);
+          event.preventDefault();
+        }
+      };
+      const handleKeyUp = (event: KeyboardEvent) => {
+        heldKeys.delete(event.key.toLowerCase());
+      };
+      const clearKeys = () => heldKeys.clear();
+      window.addEventListener('keydown', handleKeyDown);
+      window.addEventListener('keyup', handleKeyUp);
+      window.addEventListener('blur', clearKeys);
       frame = window.requestAnimationFrame(animate);
 
       return () => {
+        window.removeEventListener('keydown', handleKeyDown);
+        window.removeEventListener('keyup', handleKeyUp);
+        window.removeEventListener('blur', clearKeys);
         resizeObserver.disconnect();
         window.cancelAnimationFrame(frame);
         canvas.removeEventListener('pointerdown', handlePointerDown);

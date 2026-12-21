@@ -14,7 +14,7 @@ type AgentName =
   | 'Sales Agent'
   | 'Client Closer & Follow-Up';
 type AgentStatus = 'idle' | 'working' | 'error' | 'done';
-type CameraPreset = 'overview' | 'desks' | 'lounge';
+type CameraPreset = 'overview' | 'desks' | 'lounge' | 'faceToFace';
 
 interface AgentState {
   agent_name: AgentName;
@@ -335,8 +335,16 @@ function roundedRect(
   height: number,
   radius: number,
 ) {
+  // Manual path: CanvasRenderingContext2D.roundRect is missing in older browsers and
+  // throwing here used to kill the draw loop, leaving a blank dark canvas.
+  const r = Math.max(0, Math.min(radius, width / 2, height / 2));
   ctx.beginPath();
-  ctx.roundRect(x, y, width, height, radius);
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + width, y, x + width, y + height, r);
+  ctx.arcTo(x + width, y + height, x, y + height, r);
+  ctx.arcTo(x, y + height, x, y, r);
+  ctx.arcTo(x, y, x + width, y, r);
+  ctx.closePath();
 }
 
 function drawPlant(ctx: CanvasRenderingContext2D, x: number, y: number, scale = 1) {
@@ -908,8 +916,10 @@ export default function DigitalOffice() {
     resizeCanvas();
 
     const animate = (time: number) => {
+      frame = window.requestAnimationFrame(animate);
       const delta = Math.min(40, time - (lastFrame || time));
       lastFrame = time;
+      try {
       agentRef.current.forEach((agent, index) => {
         const position = positions.get(agent.agent_name);
         if (!position) return;
@@ -921,7 +931,9 @@ export default function DigitalOffice() {
         position.y += (target.y - position.y) * step;
       });
       drawScene(context, agentRef.current, positions, time);
-      frame = window.requestAnimationFrame(animate);
+      } catch (error) {
+        console.error('2D office draw failed', error);
+      }
     };
 
     frame = window.requestAnimationFrame(animate);
@@ -1543,6 +1555,7 @@ export default function DigitalOffice() {
                   <button type="button" aria-pressed={cameraPreset === 'overview'} onClick={() => handleCameraPreset('overview')}>Overview</button>
                   <button type="button" aria-pressed={cameraPreset === 'desks'} onClick={() => handleCameraPreset('desks')}>Desks</button>
                   <button type="button" aria-pressed={cameraPreset === 'lounge'} onClick={() => handleCameraPreset('lounge')}>Lounge</button>
+                  <button type="button" aria-pressed={cameraPreset === 'faceToFace'} onClick={() => handleCameraPreset('faceToFace')}>Face-to-Face</button>
                 </div>
                 <button
                   type="button"
