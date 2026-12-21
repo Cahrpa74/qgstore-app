@@ -620,6 +620,7 @@ function drawScene(ctx: CanvasRenderingContext2D, agents: AgentState[], position
 
 export default function DigitalOffice() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const floorContainerRef = useRef<HTMLDivElement>(null);
   const agentRef = useRef(INITIAL_AGENTS);
   const localOverrides = useRef<Partial<Record<AgentName, AgentState>>>({});
   const observedAgentStates = useRef(new Map<AgentName, AgentState>());
@@ -876,7 +877,7 @@ export default function DigitalOffice() {
   useEffect(() => {
     if (!authChecked || !isAuthenticated || floorMode !== '2d') return undefined;
     const canvas = canvasRef.current;
-    const container = canvas?.parentElement;
+    const container = floorContainerRef.current;
     const context = canvas?.getContext('2d');
     if (!canvas || !container || !context) return undefined;
 
@@ -885,7 +886,7 @@ export default function DigitalOffice() {
     );
     let frame = 0;
     let lastFrame = 0;
-    let width = container.clientWidth;
+    let width = Math.max(320, container.clientWidth);
 
     const resizeCanvas = () => {
       width = Math.max(320, container.clientWidth);
@@ -1509,7 +1510,7 @@ export default function DigitalOffice() {
         <div className="office-overview-count"><b>{String(activeCount).padStart(2, '0')}</b><span>ON TASK</span></div>
       </div>
 
-      <div className="office-room-frame">
+      <div className="office-room-frame" style={{ minHeight: 520 }}>
         <div className="office-room-topline">
           <span><Monitor size={13} /> OPERATIONS FLOOR</span>
           <div className="office-floor-tools">
@@ -1551,7 +1552,7 @@ export default function DigitalOffice() {
             <span><Radio size={12} /> FEED {apiConnected ? 'SYNC' : 'OFFLINE'}</span>
           </div>
         </div>
-        <div className="office-canvas-scroll">
+        <div className="office-canvas-scroll" ref={floorContainerRef} style={{ minHeight: 420 }}>
           {floorMode === '2d' ? (
             <canvas
               ref={canvasRef}

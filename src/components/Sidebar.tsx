@@ -140,6 +140,26 @@ export default function Sidebar({
 }: SidebarProps) {
   const [showOpsVisible, setShowOpsVisible] = useState(true);
 
+  const isProduction = useMemo(() => {
+    const host = window.location.hostname.toLowerCase();
+    const parts = host.split('.');
+    return parts.length >= 3 && parts.slice(-2).join('.') === 'qgstore.shop';
+  }, []);
+
+  const currentSubdomain = useMemo(() => {
+    const host = window.location.hostname.toLowerCase();
+    const parts = host.split('.');
+    return parts.length >= 3 ? parts[0] : '';
+  }, []);
+
+  const handleSectionSelect = (section: SectionItem) => {
+    if (isProduction && section.subdomain !== currentSubdomain) {
+      window.location.assign(`https://${section.subdomain}.qgstore.shop`);
+      return;
+    }
+    onSelect(section.id);
+  };
+
   const visibleSections = useMemo(() => {
     let permitted: SectionItem[];
     if (role === 'super_admin') {
@@ -149,15 +169,11 @@ export default function Sidebar({
         (section) => section.id !== 'superadmin' && allowedSections.includes(section.id),
       );
     }
-    // Super Admin toggle: hide/show Show Operations section.
     if (!showOpsVisible) {
       permitted = permitted.filter((section) => section.id !== 'showops');
     }
-    if (lockedSection) {
-      return permitted.filter((section) => section.id === lockedSection);
-    }
     return permitted;
-  }, [role, allowedSections, lockedSection, showOpsVisible]);
+  }, [role, allowedSections, showOpsVisible]);
 
   const groupedSections = useMemo(
     () =>
@@ -191,7 +207,7 @@ export default function Sidebar({
               Navigation Deck
             </span>
             <span className="text-[10px] text-slate-400 font-mono">
-              {lockedSection ? 'Isolated Subdomain Mode' : `${visibleSections.length} Active Modules`}
+              {visibleSections.length} Active Modules
             </span>
           </div>
           <button
@@ -225,7 +241,7 @@ export default function Sidebar({
                     <button
                       key={section.id}
                       type="button"
-                      onClick={() => onSelect(section.id)}
+                      onClick={() => handleSectionSelect(section)}
                       className={cn(
                         'group relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left border transition-all duration-200',
                         isActive
@@ -301,7 +317,7 @@ export default function Sidebar({
         <div className="px-4 py-3 border-t border-white/10 bg-black/40 flex items-center justify-between text-[10px] font-mono text-slate-400">
           <span className="uppercase tracking-wider">Scope</span>
           <span className="text-gold-400 font-bold">
-            {lockedSection ? `${SECTIONS.find((s) => s.id === lockedSection)?.subdomain}.qgstore.shop` : 'qgstore.shop'}
+            {isProduction ? `${currentSubdomain}.qgstore.shop` : 'qgstore.shop'}
           </span>
         </div>
       </aside>

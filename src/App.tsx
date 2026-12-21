@@ -2040,6 +2040,7 @@ export default function App() {
   const [officeAuthChecked, setOfficeAuthChecked] = useState(false);
   const [officeRole, setOfficeRole] = useState<string>('');
   const [officeAllowedSections, setOfficeAllowedSections] = useState<SectionId[]>([]);
+  const [officeUserId, setOfficeUserId] = useState<string | null>(null);
   const [officeLoginError, setOfficeLoginError] = useState('');
   const [officeLoginBusy, setOfficeLoginBusy] = useState(false);
   const [loginUsername, setLoginUsername] = useState('');
@@ -2063,6 +2064,7 @@ export default function App() {
           setOfficeAuthed(payload.authenticated === true);
           setOfficeRole(typeof payload.role === 'string' ? payload.role : '');
           setOfficeAllowedSections(mapBackendToFrontendSections(payload.allowed_sections));
+          setOfficeUserId(typeof payload.userId === 'string' ? payload.userId : null);
         }
       } catch {
         if (active) setOfficeAuthed(false);
@@ -2113,6 +2115,7 @@ export default function App() {
       setOfficeAuthed(true);
       setOfficeRole(typeof payload.role === 'string' ? payload.role : '');
       setOfficeAllowedSections(mapBackendToFrontendSections(payload.allowed_sections));
+      setOfficeUserId(typeof payload.userId === 'string' ? payload.userId : null);
       setLoginUsername('');
       setLoginPassword('');
     } catch (error) {
@@ -2136,6 +2139,7 @@ export default function App() {
     setOfficeAuthed(false);
     setOfficeRole('');
     setOfficeAllowedSections([]);
+    setOfficeUserId(null);
     setLoginUsername('');
     setLoginPassword('');
     setOfficeLoginError('');
@@ -2274,6 +2278,9 @@ export default function App() {
                 <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-white">
                   {officeRole === 'super_admin' ? 'Super Admin' : officeRole || 'Member'}
                 </span>
+                {officeUserId && (
+                  <span className="text-[10px] text-slate-400 font-mono uppercase tracking-wider opacity-80">· {officeUserId}</span>
+                )}
               </div>
               <button
                 type="button"

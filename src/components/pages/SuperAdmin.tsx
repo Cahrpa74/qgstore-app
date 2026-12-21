@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Shield, Users, Settings, Activity, Plus, Edit, Trash2, Save, X } from 'lucide-react';
+import { Shield, Users, Settings, Activity, Plus, Edit, Trash2, Save, X, LogOut } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
 interface AdminUser {
@@ -47,6 +47,7 @@ export default function SuperAdmin({ role }: { role?: string | null }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
 
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -130,6 +131,10 @@ export default function SuperAdmin({ role }: { role?: string | null }) {
     event.preventDefault();
     setFormError('');
     if (!editingId) return;
+    if (password && password.length < 8) {
+      setFormError('Password must be at least 8 characters.');
+      return;
+    }
     const payload: Record<string, unknown> = {
       name: name.trim(),
       role: activePreset.role,
@@ -193,6 +198,28 @@ export default function SuperAdmin({ role }: { role?: string | null }) {
     }
   };
 
+  const handleRevokeSession = async (id: string) => {
+    setError('');
+    if (!window.confirm('Revoke this user\'s active session? They will be signed out immediately and must sign in again.')) return;
+    setRevokingId(id);
+    try {
+      const res = await fetch(`/api/office/users/${id}/revoke-session`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'Unable to revoke session.');
+      }
+      await res.json();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to revoke session.');
+    } finally {
+      setRevokingId(null);
+    }
+  };
+
   const resetForm = () => {
     setEmail('');
     setName('');
@@ -227,6 +254,8 @@ export default function SuperAdmin({ role }: { role?: string | null }) {
 
   const hasSuperAdmin = users.some((u) => u.role === 'super_admin' && u.is_active);
   const activeUsers = users.filter((u) => u.is_active);
+
+  const canRevoke = (user: AdminUser) => !(user.role === 'super_admin' && !hasSuperAdmin);
 
   const disabledActions = view === 'edit' && editingId && users.find((u) => u.id === editingId)?.role === 'super_admin' && !hasSuperAdmin;
 
@@ -339,6 +368,16 @@ export default function SuperAdmin({ role }: { role?: string | null }) {
                               <span className="w-3 h-3 bg-emerald-500/50 rounded-full" />
                             )}
                           </button>
+                          {canRevoke(user) && (
+                            <button
+                              onClick={() => handleRevokeSession(user.id)}
+                              disabled={revokingId === user.id}
+                              className="p-1.5 text-slate-400 hover:text-red-400 transition-colors"
+                              title="Revoke Session"
+                            >
+                              <LogOut className="w-3 h-3" />
+                            </button>
+                          )}
                           {user.role !== 'super_admin' && (
                             <button
                               onClick={() => handleDelete(user.id)}
@@ -421,7 +460,19 @@ export default function SuperAdmin({ role }: { role?: string | null }) {
                   ))}
                 </div>
               </div>
-              {!editingId && (
+              {editingId ? (
+                <div className="space-y-2">
+                  <label className="block text-[9px] text-slate-400 font-mono uppercase tracking-widest">Reset Password</label>
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full px-3 py-2 bg-[#0a0800]/40 border border-white/10 rounded-lg text-[11px] text-white font-mono placeholder-slate-600 focus:outline-none focus:border-gold-500/50"
+                    placeholder="Leave blank to keep current password"
+                  />
+                  <p className="text-[9px] text-slate-500 font-mono">Leave blank to keep the current password.</p>
+                </div>
+              ) : (
                 <div className="space-y-2">
                   <label className="block text-[9px] text-slate-400 font-mono uppercase tracking-widest">Password (min 8)</label>
                   <input

@@ -1014,6 +1014,11 @@ function createOfficeSessionToken(role, userId, allowed_sections = []) {
   const signature = createHmac("sha256", officeConfig.sessionSecret).update(encoded).digest("base64url");
   return `${encoded}.${signature}`;
 }
+function hashOfficePassword(password) {
+  const salt = randomBytes(16).toString("base64");
+  const derived = scryptSync(password, Buffer.from(salt, "base64"), 64).toString("base64");
+  return `${salt}.${derived}`;
+}
 function getCookieValues(cookieHeader, cookieName) {
   if (!cookieHeader) return [];
   const values = [];
@@ -3959,6 +3964,12 @@ async function startServer() {
   app.use(express.json({ limit: "1mb" }));
   initDatabase();
   initSupabase();
+  const REVOKED_SESSIONS = /* @__PURE__ */ new Map();
+  function isSessionRevoked(session) {
+    if (!session?.userId) return false;
+    const revoked = REVOKED_SESSIONS.get(session.userId);
+    return Boolean(revoked && revoked.revokedAt > (session.iat || 0));
+  }
   app.post("/api/office/login", async (req, res) => {
     res.set("Cache-Control", "no-store");
     if (!isOfficeAuthConfigured()) {
@@ -3986,6 +3997,7 @@ async function startServer() {
               const allowed_sections = sectionsForUser(role, teamUser.permissions);
               const sessionToken = createOfficeSessionToken(role, teamUser.id, allowed_sections);
               setOfficeSessionCookie(res, req, sessionToken);
+              REVOKED_SESSIONS.delete(teamUser.id);
               return res.json({ authenticated: true, role, allowed_sections, userId: teamUser.id });
             }
           } catch {
@@ -4018,7 +4030,7 @@ async function startServer() {
   app.get("/api/office/me", (req, res) => {
     res.set("Cache-Control", "no-store");
     const session = parseOfficeSession(req.headers.cookie);
-    if (!session) {
+    if (!session || isSessionRevoked(session)) {
       return res.json({ authenticated: false });
     }
     return res.json({
@@ -4043,6 +4055,10 @@ async function startServer() {
   const requireOfficeAccess = (req, res, next) => {
     if (!hasOfficeAccess(req.headers.cookie, req.get("x-office-key"))) {
       return res.status(401).json({ error: "Unauthorized." });
+    }
+    const session = parseOfficeSession(req.headers.cookie);
+    if (session?.userId && isSessionRevoked(session)) {
+      return res.status(401).json({ error: "Session revoked. Sign in again." });
     }
     return next();
   };
@@ -4077,9 +4093,7 @@ async function startServer() {
     const validRole = role === "super_admin" || role === "member" ? role : "member";
     let passwordHash;
     if (typeof password === "string" && password.length >= 8) {
-      const salt = randomBytes(16).toString("base64");
-      const derived = scryptSync(password, Buffer.from(salt, "base64"), 64).toString("base64");
-      passwordHash = `${salt}.${derived}`;
+      passwordHash = hashOfficePassword(password);
     }
     const { data, error } = await officeSupabase.from("team_users").insert({
       email: email.toLowerCase().trim(),
@@ -4106,10 +4120,13 @@ async function startServer() {
     if (role === "super_admin" || role === "member") updates.role = role;
     if (permissions !== void 0) updates.permissions = permissions;
     if (typeof is_active === "boolean") updates.is_active = is_active;
-    if (typeof password === "string" && password.length >= 8) {
-      const salt = randomBytes(16).toString("base64");
-      const derived = scryptSync(password, Buffer.from(salt, "base64"), 64).toString("base64");
-      updates.password_hash = `${salt}.${derived}`;
+    if (typeof password === "string") {
+      if (password.length > 0) {
+        if (password.length < 8) {
+          return res.status(400).json({ error: "Password must be at least 8 characters." });
+        }
+        updates.password_hash = hashOfficePassword(password);
+      }
     }
     if (Object.keys(updates).length === 0) {
       return res.status(400).json({ error: "No updatable fields provided." });
@@ -4131,6 +4148,20 @@ async function startServer() {
       return res.status(500).json({ error: "Unable to delete user.", details: error.message });
     }
     return res.status(204).end();
+  });
+  app.post("/api/office/users/:id/revoke-session", requireOfficeAccess, async (req, res) => {
+    if (!requireSuperAdmin(req, res)) return;
+    const userId = req.params.id;
+    if (typeof userId !== "string" || !userId) {
+      return res.status(400).json({ error: "Invalid user id." });
+    }
+    const revokedAt = Math.floor(Date.now() / 1e3);
+    REVOKED_SESSIONS.set(userId, { revokedAt });
+    return res.json({
+      ok: true,
+      revoked_at: new Date(revokedAt * 1e3).toISOString(),
+      note: "Sessions issued before this time for the user are invalidated; the user must sign in again."
+    });
   });
   function buildSecuritySnapshot(req) {
     const session = parseOfficeSession(req.headers.cookie);
