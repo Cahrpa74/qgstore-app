@@ -262,8 +262,13 @@ function redact(text: string): string {
 
 const envSet = (name: string) => Boolean(process.env[name] && process.env[name]!.trim());
 
+/** Trimmed GitHub token; also strips accidental wrapping quotes (common when pasted into hosting panels). */
+function githubToken(): string {
+  return (process.env.GITHUB_TOKEN || '').trim().replace(/^["']+|["']+$/g, '').trim();
+}
+
 export function missingEnvFor(scope: ToolScope, supabase: SupabaseClient | null): string[] {
-  if (scope === 'github_repo') return envSet('GITHUB_TOKEN') ? [] : ['GITHUB_TOKEN'];
+  if (scope === 'github_repo') return githubToken() ? [] : ['GITHUB_TOKEN'];
   if (scope === 'gmail') {
     if (envSet('GMAIL_ACCESS_TOKEN')) return [];
     const need = ['GMAIL_CLIENT_ID', 'GMAIL_CLIENT_SECRET', 'GMAIL_REFRESH_TOKEN'].filter((n) => !envSet(n));
@@ -328,7 +333,7 @@ async function gh(method: string, apiPath: string, body?: unknown): Promise<{ st
   const response = await fetch(`https://api.github.com/repos/${GITHUB_REPO}${apiPath}`, {
     method,
     headers: {
-      Authorization: `Bearer ${(process.env.GITHUB_TOKEN || '').trim()}`,
+      Authorization: `Bearer ${githubToken()}`,
       Accept: 'application/vnd.github+json',
       'User-Agent': 'qgstore-office-agent',
       'X-GitHub-Api-Version': '2022-11-28',
@@ -342,7 +347,35 @@ async function gh(method: string, apiPath: string, body?: unknown): Promise<{ st
 }
 
 function ghError(prefix: string, r: { status: number; json: any }): Error {
-  return new Error(`${prefix} (GitHub HTTP ${r.status}${r.json?.message ? `: ${redact(String(r.json.message))}` : ''})`);
+  const hint = r.status === 401
+    ? ' - GITHUB_TOKEN is present but GitHub rejected it (expired, revoked or malformed)'
+    : r.status === 403 || r.status === 404
+      ? ' - token is accepted but has no access to Cahrpa74/qgstore-app (needs Contents read/write for this repo)'
+      : '';
+  return new Error(`${prefix} (GitHub HTTP ${r.status}${r.json?.message ? `: ${redact(String(r.json.message))}` : ''})${hint}`);
+}
+
+/** Super-admin diagnostic: token presence plus a live GET of the repo. */
+export async function githubDiagnostics(): Promise<Record<string, unknown>> {
+  const token = githubToken();
+  const out: Record<string, unknown> = {
+    hasToken: Boolean(token),
+    tokenPrefix: token.slice(0, 11),
+    repoTestStatus: null,
+    repoTestError: null,
+  };
+  if (!token) {
+    out.repoTestError = 'GITHUB_TOKEN is not set in the server process environment.';
+    return out;
+  }
+  try {
+    const r = await gh('GET', '');
+    out.repoTestStatus = r.status;
+    if (r.status !== 200) out.repoTestError = redact(String(r.json?.message || `HTTP ${r.status}`));
+  } catch (error) {
+    out.repoTestError = redact(error instanceof Error ? error.message : 'GitHub request failed.');
+  }
+  return out;
 }
 
 async function githubList(p: string): Promise<string> {
@@ -875,7 +908,7 @@ export async function runReadTools(
       let out: string;
       if (tool === 'github_list' || tool === 'github_read') {
         if (!scopes.includes('github_repo')) throw new Error('Scope github_repo is not granted.');
-        if (!envSet('GITHUB_TOKEN')) throw new Error('GITHUB_TOKEN is not configured.');
+        if (!githubToken()) throw new Error('GITHUB_TOKEN is not configured in the server environment.');
         const p = normalizeRepoPath(call.path ?? '');
         if (p === null || !canReadPath(p)) throw new Error('Path is not permitted.');
         out = tool === 'github_list'

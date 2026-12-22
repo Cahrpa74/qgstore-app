@@ -28,6 +28,7 @@ import {
   buildToolsPrompt,
   dismissAction,
   executeAction,
+  githubDiagnostics,
   extractMarkers,
   isRosterAgent,
   loadAgentPermissions,
@@ -4610,6 +4611,13 @@ async function startServer() {
     } catch {
       return res.status(502).json({ error: 'Configured chat providers are unavailable. Please try again.' });
     }
+  });
+
+  // --- GitHub token diagnostics (super_admin only) ---
+  app.get('/api/debug/github-check', requireOfficeAccess, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!requireSuperAdmin(req, res)) return;
+    return res.json(await githubDiagnostics());
   });
 
   // --- Agent tool permissions (super_admin only) ---
