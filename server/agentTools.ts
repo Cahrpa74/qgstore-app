@@ -328,7 +328,7 @@ async function gh(method: string, apiPath: string, body?: unknown): Promise<{ st
   const response = await fetch(`https://api.github.com/repos/${GITHUB_REPO}${apiPath}`, {
     method,
     headers: {
-      Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+      Authorization: `Bearer ${(process.env.GITHUB_TOKEN || '').trim()}`,
       Accept: 'application/vnd.github+json',
       'User-Agent': 'qgstore-office-agent',
       'X-GitHub-Api-Version': '2022-11-28',
