@@ -20,12 +20,27 @@ const SUBDOMAIN_SECTION_MAP: Record<string, SectionId> = {
   admin: 'superadmin',
 };
 
+const PATH_SECTION_MAP: Record<string, SectionId> = {
+  office: 'digitaloffice',
+  radar: 'leadgen',
+  ops: 'showops',
+  pricing: 'pricing',
+  agents: 'agents',
+  admin: 'superadmin',
+};
+
 function getSubdomainSection(): SectionId | null {
   const host = window.location.hostname.toLowerCase();
   const parts = host.split('.');
   if (parts.length < 3) return null;
   if (parts.slice(-2).join('.') !== 'qgstore.shop') return null;
   return SUBDOMAIN_SECTION_MAP[parts[0]] ?? null;
+}
+
+function getPathSection(): SectionId | null {
+  const pathname = window.location.pathname.replace(/^\/+/, '').replace(/\/+$/, '');
+  if (!pathname) return null;
+  return PATH_SECTION_MAP[pathname] ?? null;
 }
 
 const SECTION_IDS: SectionId[] = [
@@ -2054,7 +2069,9 @@ export default function App() {
   const [loginPassword, setLoginPassword] = useState('');
 
   const subdomainSection = useMemo(() => getSubdomainSection(), []);
-  const [activeSection, setActiveSection] = useState<SectionId>(subdomainSection ?? 'digitaloffice');
+  const pathSection = useMemo(() => getPathSection(), []);
+  const pathSectionForAuth = useMemo(() => pathSection ?? subdomainSection, [pathSection, subdomainSection]);
+  const [activeSection, setActiveSection] = useState<SectionId>(pathSection ?? subdomainSection ?? 'digitaloffice');
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   useEffect(() => {
@@ -2091,19 +2108,34 @@ export default function App() {
     return officeAllowedSections.filter((s) => s !== 'superadmin');
   }, [officeRole, officeAllowedSections]);
 
-  const subdomainAuthorized =
-    !subdomainSection || effectiveAllowedSections.includes(subdomainSection);
+  const pathAuthorized =
+    !pathSectionForAuth || effectiveAllowedSections.includes(pathSectionForAuth);
+
+  // Redirect legacy subdomain URLs (e.g. agents.qgstore.shop) to the unified path
+  // (e.g. qgstore.shop/agents) so all modules share one app instance and one env set.
+  useEffect(() => {
+    const host = window.location.hostname.toLowerCase();
+    const parts = host.split('.');
+    const isSubdomain = parts.length >= 3 && parts.slice(-2).join('.') === 'qgstore.shop' && parts[0] && parts[0] !== 'www';
+    if (isSubdomain && pathSection) {
+      const target = `https://qgstore.shop/${pathSection === 'digitaloffice' ? 'office' : Object.entries(PATH_SECTION_MAP).find(([, v]) => v === pathSection)?.[0] ?? ''}${window.location.pathname}${window.location.search}`;
+      if (target && !target.includes('//')) {
+        window.location.replace(target);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!officeAuthed) return;
-    if (subdomainSection) {
-      if (activeSection !== subdomainSection) setActiveSection(subdomainSection);
+    if (pathSectionForAuth) {
+      if (activeSection !== pathSectionForAuth) setActiveSection(pathSectionForAuth);
       return;
     }
     if (effectiveAllowedSections.length > 0 && !effectiveAllowedSections.includes(activeSection)) {
       setActiveSection(effectiveAllowedSections[0]);
     }
-  }, [officeAuthed, subdomainSection, effectiveAllowedSections, activeSection]);
+  }, [officeAuthed, pathSectionForAuth, effectiveAllowedSections, activeSection]);
 
   const handleOfficeLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -2155,7 +2187,7 @@ export default function App() {
     setOfficeLoginError('');
   };
 
-  const isOfficePath = Boolean(subdomainSection) || window.location.pathname.replace(/\/+$/, '') === OFFICE_ROUTE;
+  const isOfficePath = Boolean(pathSection || subdomainSection) || window.location.pathname.replace(/\/+$/, '') === OFFICE_ROUTE;
 
   return (
     <div className="min-h-screen relative overflow-x-hidden font-sans selection:bg-gold-500/30 selection:text-white">
@@ -2277,7 +2309,7 @@ export default function App() {
                 </h1>
                 <div className="flex items-center gap-2 text-[9px] uppercase tracking-[0.25em] text-slate-400 font-bold">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
-                  {subdomainSection ? window.location.hostname : 'Core_Protocol_Active'}
+                  {pathSectionForAuth ? `${pathSectionForAuth}.qgstore.shop` : 'Core_Protocol_Active'}
                 </div>
               </div>
             </div>
@@ -2323,17 +2355,17 @@ export default function App() {
                 sidebarOpen ? 'lg:ml-72' : 'ml-0',
               )}
             >
-              {!subdomainAuthorized ? (
+              {!pathAuthorized ? (
                 <div className="max-w-md mx-auto mt-20 p-6 rounded-2xl border border-rose-500/30 bg-rose-500/10 text-center">
                   <LockKeyhole className="w-8 h-8 text-rose-400 mx-auto mb-3" />
                   <h2 className="text-lg font-bold text-white">Access Restricted</h2>
                   <p className="text-xs text-slate-300 mt-2">
-                    Your account role does not have permission to open this workspace subdomain.
+                    Your account role does not have permission to open this workspace module.
                   </p>
                 </div>
               ) : (
                 <div className="flex-1 min-h-screen w-full">
-                  {(subdomainSection ? [subdomainSection] : effectiveAllowedSections).map((id) => (
+                  {(pathSectionForAuth ? [pathSectionForAuth] : effectiveAllowedSections).map((id) => (
                     <div
                       key={id}
                       className={cn(

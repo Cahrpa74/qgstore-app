@@ -4613,13 +4613,6 @@ async function startServer() {
     }
   });
 
-  // --- GitHub token diagnostics (super_admin only) ---
-  app.get('/api/debug/github-check', requireOfficeAccess, async (req, res) => {
-    res.set('Cache-Control', 'no-store');
-    if (!requireSuperAdmin(req, res)) return;
-    return res.json(await githubDiagnostics());
-  });
-
   // --- Agent tool permissions (super_admin only) ---
   app.get('/api/office/agent-permissions', requireOfficeAccess, async (req, res) => {
     res.set('Cache-Control', 'no-store');

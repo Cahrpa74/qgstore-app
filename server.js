@@ -1135,27 +1135,6 @@ function ghError(prefix, r) {
   const hint = r.status === 401 ? " - GITHUB_TOKEN is present but GitHub rejected it (expired, revoked or malformed)" : r.status === 403 || r.status === 404 ? " - token is accepted but has no access to Cahrpa74/qgstore-app (needs Contents read/write for this repo)" : "";
   return new Error(`${prefix} (GitHub HTTP ${r.status}${r.json?.message ? `: ${redact(String(r.json.message))}` : ""})${hint}`);
 }
-async function githubDiagnostics() {
-  const token = githubToken();
-  const out = {
-    hasToken: Boolean(token),
-    tokenPrefix: token.slice(0, 11),
-    repoTestStatus: null,
-    repoTestError: null
-  };
-  if (!token) {
-    out.repoTestError = "GITHUB_TOKEN is not set in the server process environment.";
-    return out;
-  }
-  try {
-    const r = await gh("GET", "");
-    out.repoTestStatus = r.status;
-    if (r.status !== 200) out.repoTestError = redact(String(r.json?.message || `HTTP ${r.status}`));
-  } catch (error) {
-    out.repoTestError = redact(error instanceof Error ? error.message : "GitHub request failed.");
-  }
-  return out;
-}
 async function githubList(p) {
   const r = await gh("GET", `/contents/${encodeURI(p)}`);
   if (r.status !== 200) throw ghError("Unable to list path", r);
@@ -5350,11 +5329,6 @@ ${reply}`;
     } catch {
       return res.status(502).json({ error: "Configured chat providers are unavailable. Please try again." });
     }
-  });
-  app.get("/api/debug/github-check", requireOfficeAccess, async (req, res) => {
-    res.set("Cache-Control", "no-store");
-    if (!requireSuperAdmin(req, res)) return;
-    return res.json(await githubDiagnostics());
   });
   app.get("/api/office/agent-permissions", requireOfficeAccess, async (req, res) => {
     res.set("Cache-Control", "no-store");

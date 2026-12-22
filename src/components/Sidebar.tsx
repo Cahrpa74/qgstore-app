@@ -144,23 +144,30 @@ export default function Sidebar({
     return host === 'qgstore.shop' || host === 'www.qgstore.shop' || host.endsWith('.qgstore.shop');
   }, []);
 
+  const PATH_TO_SUBDOMAIN: Record<string, string> = {
+    digitaloffice: 'office',
+    leadgen: 'radar',
+    showops: 'ops',
+    pricing: 'pricing',
+    agents: 'agents',
+    superadmin: 'admin',
+  };
+
   const currentSubdomain = useMemo(() => {
-    const host = window.location.hostname.toLowerCase();
-    const parts = host.split('.');
-    if (host === 'qgstore.shop' || host === 'www.qgstore.shop') return '';
-    return parts.length >= 3 ? parts[0] : '';
+    const pathname = window.location.pathname.replace(/^\/+/, '').replace(/\/+$/, '');
+    return PATH_TO_SUBDOMAIN[pathname] ?? '';
   }, []);
 
   const openSectionInNewTab = (section: SectionItem) => {
     const targetUrl = isProduction
-      ? `https://${section.subdomain}.qgstore.shop`
+      ? `https://qgstore.shop/${section.subdomain}`
       : window.location.href;
     window.open(targetUrl, '_blank', 'noopener,noreferrer');
   };
 
   const handleSectionSelect = (section: SectionItem, event?: React.MouseEvent) => {
     if (isProduction && section.subdomain !== currentSubdomain) {
-      const targetUrl = `https://${section.subdomain}.qgstore.shop`;
+      const targetUrl = `https://qgstore.shop/${section.subdomain}`;
       if (window.__qgLiveScreenActive || event?.ctrlKey || event?.metaKey || event?.shiftKey) {
         window.open(targetUrl, '_blank', 'noopener,noreferrer');
         return;
