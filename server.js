@@ -5240,6 +5240,8 @@ async function startServer() {
       let scopes = [];
       if (session?.role === "super_admin" && isRosterAgent(agentName)) {
         scopes = (await loadAgentPermissions(officeSupabase)).permissions[agentName];
+      } else if (isRosterAgent(agentName)) {
+        scopes = DEFAULT_PERMISSIONS[agentName] || [];
       }
       const toolsPrompt = isRosterAgent(agentName) ? buildToolsPrompt(agentName, scopes, officeSupabase) : "";
       const attachmentText = attachmentsToPromptText(attachments);

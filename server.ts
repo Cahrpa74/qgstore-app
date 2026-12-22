@@ -21,6 +21,7 @@ import {
   type WaterfallContact,
 } from "./server/leadVerifyPipeline";
 import {
+  DEFAULT_PERMISSIONS,
   AGENT_CAPABLE_SCOPES,
   AGENT_ROSTER,
   TOOL_SCOPES,
@@ -4518,10 +4519,12 @@ async function startServer() {
       const showContext = await loadOfficeChatShowContext(agentName);
       const session = parseOfficeSession(req.headers.cookie);
       const ownerKey = session ? `${session.role}:${session.userId ?? 'root'}` : '';
-      // Tool scopes only apply to real super_admin sessions (API-key calls get none).
+      // Load tool scopes: super_admin uses stored Supabase permissions, all other roster agents use defaults.
       let scopes: import('./server/agentTools').ToolScope[] = [];
       if (session?.role === 'super_admin' && isRosterAgent(agentName)) {
         scopes = (await loadAgentPermissions(officeSupabase)).permissions[agentName];
+      } else if (isRosterAgent(agentName)) {
+        scopes = DEFAULT_PERMISSIONS[agentName] || [];
       }
       const toolsPrompt = isRosterAgent(agentName) ? buildToolsPrompt(agentName, scopes, officeSupabase) : '';
       const attachmentText = attachmentsToPromptText(attachments);

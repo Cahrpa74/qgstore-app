@@ -54,7 +54,7 @@ export const AGENT_CAPABLE_SCOPES: Record<RosterAgent, ToolScope[]> = Object.fro
 ) as Record<RosterAgent, ToolScope[]>;
 
 /** Initial defaults applied ONLY for agents with no stored row yet. */
-const DEFAULT_PERMISSIONS: Partial<Record<RosterAgent, ToolScope[]>> = {
+export const DEFAULT_PERMISSIONS: Partial<Record<RosterAgent, ToolScope[]>> = {
   'App Builder': ['github_repo'],
   'Security & Deploy': ['platform_ops', 'hostinger'],
   'UI & 3D Designer': ['github_repo'],
