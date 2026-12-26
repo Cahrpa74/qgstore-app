@@ -66,6 +66,10 @@
     background: rgba(0, 0, 0, 0.4);
   }
 
+  .input-dark-icon {
+    padding-left: 2.5rem;
+  }
+
   .input-dark:focus {
     box-shadow: 0 0 0 1px var(--color-brand-gold), 0 0 15px rgba(212, 175, 55, 0.15);
   }

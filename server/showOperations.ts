@@ -293,3 +293,87 @@ export function extractCancellationDeadline(text: string): { provider: string; d
 export function inferShowName(text: string): string {
   return matchLabel(text, ['Show Name', 'Trade Show', 'Exhibition', 'Event']);
 }
+
+export interface ParsedShowEmailSubject {
+  is_xshow: boolean;
+  show_name: string;
+  venue: string;
+  city_state: string;
+  start_date: string | null;
+  end_date: string | null;
+  exhibitor_url: string | null;
+}
+
+/**
+ * Parses QGStore's Gmail trade-show subject format, e.g.:
+ * "XSHOW - Care Show London 2027 - April 14 - 15, 2027 - ExCeL London - London ,Uk"
+ * "The Big One Fishing Show 2027 - FEBRUARY 27 - 28, 2027 - Farnborough ... - Farnborough,UK Exhibitors 2027 : https://..."
+ */
+export function parseShowEmailSubject(rawSubject: string): ParsedShowEmailSubject | null {
+  let subject = String(rawSubject || '').trim();
+  if (!subject) return null;
+
+  let exhibitorUrl: string | null = null;
+  const urlMatch = subject.match(/exhibitors?(?:\s*20\d{2})?\s*[:\-]\s*(https?:\/\/\S+)/i);
+  if (urlMatch) {
+    exhibitorUrl = urlMatch[1].replace(/[),.;]+$/, '');
+    subject = subject.slice(0, urlMatch.index).trim();
+  }
+
+  let isXShow = false;
+  if (/^(?:re|fwd?)\s*:\s*/i.test(subject)) {
+    subject = subject.replace(/^(?:(?:re|fwd?)\s*:\s*)+/i, '').trim();
+  }
+  if (/^x\s*show\s*[-–—:]\s*/i.test(subject)) {
+    isXShow = true;
+    subject = subject.replace(/^x\s*show\s*[-–—:]\s*/i, '').trim();
+  }
+
+  const normalized = subject.replace(/\s*[–—]\s*/g, ' - ').replace(/\s*-\s*/g, ' - ');
+  const parts = normalized.split(' - ').map((p) => p.trim()).filter(Boolean);
+  if (parts.length < 2) return null;
+
+  // Locate date range across adjacent tokens (handles "April 14 - 15, 2027")
+  let dateStartIdx = -1;
+  let dateEndIdx = -1;
+  let parsedDates: { start: string | null; end: string | null } = { start: null, end: null };
+
+  for (let i = 1; i < parts.length; i += 1) {
+    const pairCandidate = i + 1 < parts.length ? `${parts[i]} - ${parts[i + 1]}` : '';
+    if (pairCandidate) {
+      const pairRange = parseDateRange(pairCandidate);
+      if (pairRange.start && pairRange.end) {
+        dateStartIdx = i;
+        dateEndIdx = i + 1;
+        parsedDates = pairRange;
+        break;
+      }
+    }
+    const singleRange = parseDateRange(parts[i]);
+    if (singleRange.start) {
+      dateStartIdx = i;
+      dateEndIdx = i;
+      parsedDates = singleRange;
+      break;
+    }
+  }
+
+  if (dateStartIdx < 1) return null;
+
+  const showName = parts.slice(0, dateStartIdx).join(' - ').trim();
+  const afterDate = parts.slice(dateEndIdx + 1);
+  const venue = afterDate[0] || '';
+  const cityState = afterDate.slice(1).join(', ').replace(/\s*,\s*/g, ', ').trim();
+
+  if (!showName) return null;
+
+  return {
+    is_xshow: isXShow,
+    show_name: showName,
+    venue,
+    city_state: cityState,
+    start_date: parsedDates.start,
+    end_date: parsedDates.end,
+    exhibitor_url: exhibitorUrl,
+  };
+}

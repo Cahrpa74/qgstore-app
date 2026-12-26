@@ -114,10 +114,18 @@ async function runFreeValidation(email: string): Promise<{
 // QuickEnrich client (env-backed dynamically at call time)
 // ---------------------------------------------------------------------------
 
+const quickEnrichCache = new Map<string, { expiresAt: number; contacts: WaterfallContact[] }>();
+const QUICKENRICH_CACHE_TTL_MS = 60 * 60 * 1000;
+
+function getQuickEnrichCacheKey(params: { domain?: string; company?: string; fullName?: string }): string {
+  return `${(params.domain || params.company || '').toLowerCase().trim()}|${(params.fullName || '').toLowerCase().trim()}`;
+}
+
 class QuickEnrichClient {
   private async api<T>(
     endpoint: string,
     options: { method?: 'GET' | 'POST'; query?: Record<string, string | undefined>; body?: unknown } = {},
+    retries = 1,
   ): Promise<T> {
     const apiKey = getQuickEnrichKey();
     if (!apiKey) throw new Error('QUICKENRICH_API_KEY not configured');
@@ -130,21 +138,39 @@ class QuickEnrichClient {
       }
     }
 
-    const response = await fetch(url.href, {
-      method: options.method || 'GET',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      ...(options.method === 'POST' && options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
-      signal: AbortSignal.timeout(8_000),
-    });
+    let lastError: Error | null = null;
+    for (let attempt = 0; attempt <= retries; attempt += 1) {
+      try {
+        const response = await fetch(url.href, {
+          method: options.method || 'GET',
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          ...(options.method === 'POST' && options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+          signal: AbortSignal.timeout(15_000),
+        });
 
-    if (!response.ok) {
-      const errorBody = await response.text().catch(() => '');
-      throw new Error(`QuickEnrich HTTP ${response.status}: ${errorBody.slice(0, 180)}`);
+        if (!response.ok) {
+          const errorBody = await response.text().catch(() => '');
+          const err = new Error(`QuickEnrich HTTP ${response.status}: ${errorBody.slice(0, 180)}`);
+          if ((response.status === 429 || response.status >= 500) && attempt < retries) {
+            lastError = err;
+            await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+            continue;
+          }
+          throw err;
+        }
+        return (await response.json()) as T;
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+        if (attempt < retries) {
+          await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+          continue;
+        }
+      }
     }
-    return (await response.json()) as T;
+    throw lastError || new Error('QuickEnrich request failed');
   }
 
   async searchPerson(options: {
@@ -367,6 +393,11 @@ export async function enrichWithQuickEnrich(params: {
   linkedinUrl?: string;
 }): Promise<WaterfallContact[]> {
   if (!getQuickEnrichKey() || !params.fullName) return [];
+  const cacheKey = getQuickEnrichCacheKey(params);
+  const cached = quickEnrichCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.contacts;
+  }
   const parts = params.fullName.trim().split(/\s+/);
   try {
     const data = await quickEnrich.searchPerson({
@@ -377,18 +408,24 @@ export async function enrichWithQuickEnrich(params: {
       linkedin_url: params.linkedinUrl,
     });
     const email = typeof data?.email === 'string' ? data.email.trim().toLowerCase() : '';
-    if (!email || !email.includes('@')) return [];
+    if (!email || !email.includes('@')) {
+      quickEnrichCache.set(cacheKey, { expiresAt: Date.now() + QUICKENRICH_CACHE_TTL_MS, contacts: [] });
+      return [];
+    }
     const status = String(data?.status || data?.verification_status || '').toLowerCase();
-    return [{
+    const contacts: WaterfallContact[] = [{
       name: params.fullName.trim(),
       role: typeof data?.title === 'string' ? data.title : '',
       email,
       linkedinUrl: typeof data?.linkedin_url === 'string' ? data.linkedin_url : params.linkedinUrl,
       sourceUrl: typeof data?.linkedin_url === 'string' ? data.linkedin_url : (params.domain ? `https://${params.domain}` : undefined),
       source: 'QuickEnrich',
-      verifiedStatus: status === 'verified_valid' ? 'verified_valid' : status === 'invalid' ? 'invalid' : status.includes('risky') ? 'verified_risky' : 'unknown',
+      verifiedStatus: status === 'verified_valid' || status === 'valid' ? 'verified_valid' : status === 'invalid' ? 'invalid' : status.includes('risky') || status.includes('catch') ? 'verified_risky' : 'unknown',
     }];
-  } catch {
+    quickEnrichCache.set(cacheKey, { expiresAt: Date.now() + QUICKENRICH_CACHE_TTL_MS, contacts });
+    return contacts;
+  } catch (err) {
+    console.warn(`[QuickEnrich] Lookup failed for ${params.fullName} (${params.domain || params.company || 'no domain'}):`, err instanceof Error ? err.message : String(err));
     return [];
   }
 }

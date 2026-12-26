@@ -84,7 +84,9 @@ export default function ShowOperations() {
   const [quickCity, setQuickCity] = useState('');
   const [quickDate, setQuickDate] = useState('');
   const [saving, setSaving] = useState(false);
-  const stageFilterRef = useRef<'all' | string>('all');
+  const [stageFilter, setStageFilter] = useState<'all' | string>('all');
+  const [selectedShow, setSelectedShow] = useState<OfficeShow | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const fetchShows = useCallback(async () => {
     setLoading(true);
@@ -125,8 +127,8 @@ export default function ShowOperations() {
           }))
           .sort(
             (a, b) =>
-              (b.days_until_show ?? Number.MAX_SAFE_INTEGER) -
-              (a.days_until_show ?? Number.MAX_SAFE_INTEGER),
+              (a.days_until_show ?? Number.MAX_SAFE_INTEGER) -
+              (b.days_until_show ?? Number.MAX_SAFE_INTEGER),
           ),
       );
     } catch (err: any) {
@@ -206,16 +208,38 @@ export default function ShowOperations() {
     }
   };
 
+  const handleDeleteShow = async (showId: string) => {
+    setDeletingId(showId);
+    setError('');
+    try {
+      const response = await fetch(`/api/office/shows/${encodeURIComponent(showId)}`, {
+        method: 'DELETE',
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || `Delete failed (${response.status}).`);
+      }
+      setSelectedShow(null);
+      setNotice('Show removed from pipeline.');
+      await fetchShows();
+    } catch (err: any) {
+      setError(err instanceof Error ? err.message : 'Unable to delete show.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const visibleShows = useMemo(() => {
-    const key = stageFilterRef.current;
-    if (key === 'all') return shows;
-    return shows.filter((show) => deriveStage(show) === key);
-  }, [shows]);
+    if (stageFilter === 'all') return shows;
+    return shows.filter((show) => deriveStage(show) === stageFilter);
+  }, [shows, stageFilter]);
 
   const urgencyDot = (urgency: string) => {
-    if (urgency === 'critical') return 'bg-rose-500';
-    if (urgency === 'warning') return 'bg-amber-500';
-    return 'bg-slate-500';
+    if (urgency === 'critical') return 'bg-rose-500/20 text-rose-300 border border-rose-500/30';
+    if (urgency === 'warning') return 'bg-amber-500/20 text-amber-300 border border-amber-500/30';
+    return 'bg-white/5 text-slate-300 border border-white/10';
   };
 
   return (
@@ -232,7 +256,7 @@ export default function ShowOperations() {
             onClick={handleSync}
             className="flex items-center gap-2 px-3 py-2 rounded-lg border border-white/10 bg-black/40 text-[10px] font-mono font-bold text-gold-300 uppercase tracking-wider hover:bg-white/5 disabled:opacity-50 transition-all"
           >
-            <RefreshCw className="w-3 h-3 animate-spin" /> {syncing ? 'SYNCING…' : 'SYNC SOURCES'}
+            <RefreshCw className={cn('w-3 h-3', syncing && 'animate-spin')} /> {syncing ? 'SYNCING…' : 'SYNC SOURCES'}
           </button>
         </div>
       </div>
@@ -387,7 +411,8 @@ export default function ShowOperations() {
                     <td className="px-4 py-3 text-right">
                       <button
                         type="button"
-                        className="text-[9px] text-gold-400 hover:text-gold-300 font-mono uppercase tracking-tighter flex items-center gap-1"
+                        onClick={() => setSelectedShow(show)}
+                        className="text-[9px] text-gold-400 hover:text-gold-300 font-mono uppercase tracking-tighter inline-flex items-center gap-1 cursor-pointer"
                         title="Open show details"
                       >
                         <User className="w-3 h-3" /> View
@@ -401,30 +426,111 @@ export default function ShowOperations() {
         </div>
 
         <div className="px-4 py-4 border-t border-white/5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 text-[9px] font-mono text-slate-400 uppercase tracking-tighter">
+          <div className="flex flex-wrap items-center gap-2 text-[9px] font-mono text-slate-400 uppercase tracking-tighter">
+            <button
+              type="button"
+              onClick={() => setStageFilter('all')}
+              className={cn(
+                'px-2.5 py-1 rounded border transition-colors cursor-pointer',
+                stageFilter === 'all'
+                  ? 'bg-gold-500/20 border-gold-400/40 text-gold-300'
+                  : 'border-transparent text-slate-400 hover:bg-white/10 hover:text-white',
+              )}
+            >
+              All ({shows.length})
+            </button>
             {PIPELINE_STAGES.map((stageItem) => (
               <button
                 key={stageItem.key}
                 type="button"
-                onClick={() => {
-                  stageFilterRef.current = stageItem.label;
-                }}
+                onClick={() => setStageFilter(stageItem.label)}
                 className={cn(
-                  'px-2 py-1 rounded hover:bg-white/10 transition-colors',
-                  stageFilterRef.current === stageItem.label
-                    ? 'bg-white/10 text-white'
-                    : 'text-slate-500 hover:text-white',
+                  'px-2.5 py-1 rounded border transition-colors cursor-pointer',
+                  stageFilter === stageItem.label
+                    ? 'bg-white/10 border-white/20 text-white'
+                    : 'border-transparent text-slate-400 hover:bg-white/10 hover:text-white',
                 )}
               >
                 {stageItem.label}
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-2 text-[9px] font-mono text-slate-500">
-            <span className="w-1.5 h-1.5 rounded-full bg-slate-500" /> {visibleShows.length} showing
+          <div className="flex items-center gap-2 text-[9px] font-mono text-slate-400">
+            <span className="w-1.5 h-1.5 rounded-full bg-gold-400" /> {visibleShows.length} showing
           </div>
         </div>
       </div>
+
+      {selectedShow && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          onClick={() => setSelectedShow(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl border border-white/15 bg-[#0f0c05] p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="text-[9px] font-mono uppercase tracking-widest text-gold-400">Show Details</span>
+                <h3 className="text-lg font-bold text-white mt-0.5">{selectedShow.show_name}</h3>
+                <p className="text-xs text-slate-400 font-mono mt-1">
+                  {[selectedShow.venue, selectedShow.city_state].filter(Boolean).join(' · ') || 'Venue TBD'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedShow(null)}
+                className="p-1.5 rounded-lg border border-white/10 text-slate-400 hover:text-white hover:bg-white/10"
+                aria-label="Close show details"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-[11px] font-mono">
+              <div className="rounded-xl bg-black/40 border border-white/10 p-3">
+                <div className="text-[9px] text-slate-500 uppercase">Dates</div>
+                <div className="text-white mt-1">
+                  {selectedShow.start_date ? `${selectedShow.start_date}${selectedShow.end_date ? ` – ${selectedShow.end_date}` : ''}` : 'TBD'}
+                </div>
+              </div>
+              <div className="rounded-xl bg-black/40 border border-white/10 p-3">
+                <div className="text-[9px] text-slate-500 uppercase">Stage</div>
+                <div className="text-gold-300 mt-1">{deriveStage(selectedShow)}</div>
+              </div>
+              <div className="rounded-xl bg-black/40 border border-white/10 p-3">
+                <div className="text-[9px] text-slate-500 uppercase">Rates (Con / TBO / Trav)</div>
+                <div className="text-white mt-1">
+                  {money(selectedShow.con_rate)} / {money(selectedShow.tbo_rate)} / {money(selectedShow.travellanda_rate)}
+                </div>
+              </div>
+              <div className="rounded-xl bg-black/40 border border-white/10 p-3">
+                <div className="text-[9px] text-slate-500 uppercase">Cancellation</div>
+                <div className="text-white mt-1">
+                  {selectedShow.cancellation_deadline || 'None recorded'}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                disabled={deletingId === selectedShow.id}
+                onClick={() => void handleDeleteShow(selectedShow.id)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 text-[10px] font-mono uppercase disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> {deletingId === selectedShow.id ? 'Deleting…' : 'Delete Show'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedShow(null)}
+                className="px-4 py-2 rounded-lg bg-white/10 text-white hover:bg-white/15 text-[10px] font-mono uppercase"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

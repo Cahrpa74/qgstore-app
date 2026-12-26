@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 type AgentStatus = 'idle' | 'working' | 'done' | 'error';
 type AgentName =
@@ -160,6 +161,22 @@ const WALL_HEIGHT = 4.45;
 const WALK_EYE_HEIGHT = 1.65;
 const WALK_START = { x: 0, y: WALK_EYE_HEIGHT, z: 0.3, yaw: 0, pitch: -0.02 };
 const OVERVIEW_START = { azimuth: 0, polar: 0.88, distance: 39, target: new THREE.Vector3(0, 0.7, -0.3) };
+
+interface RoomViewPreset {
+  id: string;
+  label: string;
+  pos: [number, number, number];
+  target: [number, number, number];
+}
+
+const ROOM_VIEW_PRESETS: RoomViewPreset[] = [
+  { id: 'overview', label: 'Overview', pos: [0, 26, 29], target: [0, 0.7, -0.3] },
+  { id: 'top', label: 'Top Plan', pos: [0, 40, 0.1], target: [0, 0, 0] },
+  { id: 'eng', label: 'Engineering', pos: [-1, 9, 4], target: [-1, 1, -8] },
+  { id: 'growth', label: 'LeadGen & Sales', pos: [12.5, 9, 4], target: [12.5, 1, -8] },
+  { id: 'ops', label: 'Ops & Locator', pos: [-12.5, 9, -2], target: [-12.5, 1, 7.5] },
+  { id: 'pricing', label: 'Pricing', pos: [13, 9, -2], target: [13, 1, 7.5] },
+];
 
 function makeMaterial(color: THREE.ColorRepresentation, options: THREE.MeshStandardMaterialParameters = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.72, ...options });
@@ -816,6 +833,9 @@ export default function DigitalOffice3D({
 }: DigitalOffice3DProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const canvasDomRef = useRef<HTMLCanvasElement | null>(null);
+  const flyToRef = useRef<((pos: [number, number, number], target: [number, number, number]) => void) | null>(null);
+  const focusSelectedRef = useRef<(() => void) | null>(null);
+  const [activeRoomView, setActiveRoomView] = useState<string>('overview');
   const agentsRef = useRef(agents);
   const activityRef = useRef(activity);
   const selectedAgentRef = useRef(selectedAgent);
@@ -1509,6 +1529,46 @@ export default function DigitalOffice3D({
       const pointer = new THREE.Vector2();
       const raycaster = new THREE.Raycaster();
 
+      const controls = new OrbitControls(camera, canvas);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+      controls.enablePan = true;
+      controls.screenSpacePanning = true;
+      controls.minDistance = 6;
+      controls.maxDistance = 58;
+      controls.minPolarAngle = 0.05;
+      controls.maxPolarAngle = Math.PI * 0.48;
+      controls.rotateSpeed = 0.65;
+      controls.zoomSpeed = 0.85;
+      controls.panSpeed = 0.75;
+      controls.target.copy(orbitTarget);
+      controls.enabled = cameraPresetRef.current !== 'walk';
+
+      let flyTargetPos: THREE.Vector3 | null = null;
+      let flyLookAt: THREE.Vector3 | null = null;
+      const cancelFly = () => {
+        flyTargetPos = null;
+        flyLookAt = null;
+      };
+      controls.addEventListener('start', cancelFly);
+
+      flyToRef.current = (pos, target) => {
+        flyTargetPos = new THREE.Vector3(...pos);
+        flyLookAt = new THREE.Vector3(...target);
+      };
+
+      focusSelectedRef.current = () => {
+        const idx = AGENT_NAMES.indexOf(selectedAgentRef.current);
+        if (idx < 0) return;
+        const group = agentGroups.get(selectedAgentRef.current);
+        const tx = group ? group.position.x : DESK_COORDS[idx].x;
+        const tz = group ? group.position.z : DESK_COORDS[idx].z;
+        const facing = DESK_COORDS[idx].facing;
+        const offsetZ = facing === 0 ? 5.5 : -5.5;
+        flyTargetPos = new THREE.Vector3(tx, 5.2, tz + offsetZ);
+        flyLookAt = new THREE.Vector3(tx, 1.2, tz);
+      };
+
       const selectAgentAt = (clientX: number, clientY: number) => {
         const rect = canvas.getBoundingClientRect();
         if (!rect.width || !rect.height) return;
@@ -1543,13 +1603,15 @@ export default function DigitalOffice3D({
       };
 
       const handlePointerDown = (event: PointerEvent) => {
-        event.preventDefault();
-        canvas.focus();
         pointerDown = true;
         hasDragged = false;
         pointerStart = { x: event.clientX, y: event.clientY };
         previousPointer = { x: event.clientX, y: event.clientY };
-        if (document.pointerLockElement !== canvas) canvas.setPointerCapture(event.pointerId);
+        if (cameraPresetRef.current === 'walk') {
+          event.preventDefault();
+          canvas.focus();
+          if (document.pointerLockElement !== canvas) canvas.setPointerCapture(event.pointerId);
+        }
       };
 
       const handlePointerMove = (event: PointerEvent) => {
@@ -1557,7 +1619,7 @@ export default function DigitalOffice3D({
         if (!locked && !pointerDown) return;
         const dx = locked ? event.movementX : event.clientX - previousPointer.x;
         const dy = locked ? event.movementY : event.clientY - previousPointer.y;
-        if (!locked && Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 5) {
+        if (!locked && Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 7) {
           hasDragged = true;
         }
         previousPointer = { x: event.clientX, y: event.clientY };
@@ -1565,9 +1627,6 @@ export default function DigitalOffice3D({
         if (cameraPresetRef.current === 'walk') {
           walkYaw -= dx * 0.0036;
           walkPitch = THREE.MathUtils.clamp(walkPitch - dy * 0.0032, -1.2, 1.2);
-        } else {
-          orbitAzimuth -= dx * 0.006;
-          orbitPolar = THREE.MathUtils.clamp(orbitPolar - dy * 0.006, 0.35, 1.45);
         }
       };
 
@@ -1580,10 +1639,8 @@ export default function DigitalOffice3D({
         }
       };
 
-      const handleWheel = (event: WheelEvent) => {
-        if (cameraPresetRef.current !== 'overview') return;
-        event.preventDefault();
-        orbitDistance = THREE.MathUtils.clamp(orbitDistance + event.deltaY * 0.02, 12, 52);
+      const handleWheel = (_event: WheelEvent) => {
+        // OrbitControls handles smooth wheel zoom & trackpad pinch natively in overview mode.
       };
 
       const handleKeyDown = (event: KeyboardEvent) => {
@@ -1632,15 +1689,21 @@ export default function DigitalOffice3D({
         if (modeChanged || resetTriggered) {
           lastPreset = cameraPresetRef.current;
           lastResetToken = resetViewTokenRef.current;
+          cancelFly();
           if (cameraPresetRef.current === 'walk') {
+            controls.enabled = false;
             walkPos.set(WALK_START.x, WALK_START.y, WALK_START.z);
             walkYaw = WALK_START.yaw;
             walkPitch = WALK_START.pitch;
           } else {
+            controls.enabled = true;
             orbitAzimuth = OVERVIEW_START.azimuth;
             orbitPolar = OVERVIEW_START.polar;
             orbitDistance = OVERVIEW_START.distance;
             orbitTarget.copy(OVERVIEW_START.target);
+            controls.target.copy(orbitTarget);
+            applyOverviewCamera();
+            controls.update();
           }
         }
 
@@ -1664,7 +1727,17 @@ export default function DigitalOffice3D({
           }
           applyWalkCamera();
         } else {
-          applyOverviewCamera();
+          if (flyTargetPos && flyLookAt) {
+            const alpha = Math.min(1, delta * 0.006);
+            camera.position.lerp(flyTargetPos, alpha);
+            controls.target.lerp(flyLookAt, alpha);
+            if (camera.position.distanceTo(flyTargetPos) < 0.08 && controls.target.distanceTo(flyLookAt) < 0.08) {
+              camera.position.copy(flyTargetPos);
+              controls.target.copy(flyLookAt);
+              cancelFly();
+            }
+          }
+          controls.update();
         }
 
         // Subtle executive life animation for Mahmoud & Amira inside CEO Suite
@@ -1808,6 +1881,10 @@ export default function DigitalOffice3D({
         window.removeEventListener('keydown', handleKeyDown);
         window.removeEventListener('keyup', handleKeyUp);
         window.removeEventListener('blur', clearKeys);
+        controls.removeEventListener('start', cancelFly);
+        controls.dispose();
+        flyToRef.current = null;
+        focusSelectedRef.current = null;
         monitorScreens.forEach((m) => m.texture.dispose());
         disposeScene(scene);
         renderer?.dispose();
@@ -1835,9 +1912,51 @@ export default function DigitalOffice3D({
 
   return (
     <div ref={mountRef} className="office-3d-stage">
-      {cameraPreset === 'walk' && (
+      {cameraPreset !== 'walk' ? (
+        <div
+          className="absolute bottom-3 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2 pointer-events-none"
+        >
+          <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl bg-[#0a0800]/80 backdrop-blur-md border border-white/10 pointer-events-auto">
+            {ROOM_VIEW_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  setActiveRoomView(preset.id);
+                  flyToRef.current?.(preset.pos, preset.target);
+                }}
+                className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                  activeRoomView === preset.id
+                    ? 'bg-amber-500/25 text-amber-300 border border-amber-400/40'
+                    : 'text-slate-300 hover:text-white hover:bg-white/10 border border-transparent'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveRoomView('agent');
+                focusSelectedRef.current?.();
+              }}
+              className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+                activeRoomView === 'agent'
+                  ? 'bg-cyan-500/25 text-cyan-300 border border-cyan-400/40'
+                  : 'text-cyan-200/80 hover:text-white hover:bg-white/10 border border-transparent'
+              }`}
+              title={`Fly camera to ${selectedAgent}`}
+            >
+              Focus: {selectedAgent.split(' ')[0]}
+            </button>
+          </div>
+          <span className="hidden sm:inline-block px-2.5 py-1 rounded-lg bg-[#0a0800]/70 border border-white/10 text-[9px] font-mono text-slate-300 pointer-events-none">
+            Drag: Orbit · Pinch/Scroll: Zoom · Right-Drag / Shift: Pan · Click: Select Agent
+          </span>
+        </div>
+      ) : (
         <div className="office-3d-hud">
-          <span>WASD / Arrows: Walk Rooms · Shift: Run · Drag or Lock Mouse: 360° Look · E / Click: Select Agent</span>
+          <span>WASD / Arrows: Walk Rooms · Shift: Run · Drag: Look Around · E / Click: Select Agent</span>
           <button
             type="button"
             className="office-3d-lock-btn"

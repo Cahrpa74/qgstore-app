@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Shield, Users, Plus, Edit, Trash2, LogOut } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
@@ -193,6 +193,7 @@ export default function SuperAdmin(_props: { role?: string | null; allowedSectio
   const [selectedSections, setSelectedSections] = useState<string[]>([]);
   const [isActive, setIsActive] = useState(true);
   const [password, setPassword] = useState('');
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
 
   const activePreset = ROLE_PRESETS[preset];
 
@@ -411,9 +412,13 @@ export default function SuperAdmin(_props: { role?: string | null; allowedSectio
           </div>
           <div className="flex items-center gap-3">
             <button
-              onClick={() => resetForm()}
+              type="button"
+              onClick={() => {
+                resetForm();
+                setTimeout(() => emailInputRef.current?.focus(), 0);
+              }}
               onMouseDown={(e) => e.preventDefault()}
-              className="px-4 py-2.5 text-[11px] font-mono font-bold uppercase tracking-tighter bg-white/5 border border-white/10 rounded-xl hover:bg-white/10 text-white transition-colors shrink-0"
+              className="inline-flex items-center px-4 py-2.5 text-[11px] font-mono font-bold uppercase tracking-tighter bg-gold-500/20 border border-gold-400/40 rounded-xl hover:bg-gold-500/30 text-gold-300 transition-colors shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5 mr-1.5" /> Add User
             </button>
@@ -544,6 +549,7 @@ export default function SuperAdmin(_props: { role?: string | null; allowedSectio
               <div className="space-y-2">
                 <label className="block text-[9px] text-slate-400 font-mono uppercase tracking-widest">Email</label>
                 <input
+                  ref={emailInputRef}
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}

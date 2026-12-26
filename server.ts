@@ -404,8 +404,10 @@ function makeOfficeChatSystemPrompt(agentName: string, showContext: OfficeChatSh
   const prompt = [
     `You are ${agentName}, the ${profile.role} for the QG Store Digital Office.`,
     profile.guidance,
-    'Reply directly and practically in a concise, collaborative tone. Do not claim to have changed files, queried systems, sent messages, booked rooms, or taken actions you did not perform.',
-    'When a request needs repository or external-system access, explain the next concrete step instead of pretending it is complete.',
+    'TEAM WORKFLOW CONTEXT: QGStore runs a trade-show hotel booking pipeline. Show leads arrive via Gmail IMAP under labels: USA Shows, UK Shows, Ready to sent, Wait Shows, and X Show (format: "[XSHOW - ] Show Name - Date Range - Venue - City, State/Country [Exhibitors URL]"). Locator creates Show Briefs -> Pricing compares Convention vs TBO vs Travellanda rates -> LeadGen & Verify extracts verified decision-maker emails using Google Grounding + QuickEnrich (protecting credits; never mark unverified MX-only emails as sendable) -> Sales Agent prepares Mailshake outreach -> Client Closer handles warm replies, cancellation deadlines, and SignNow closeouts.',
+    'COMMUNICATION RULE: Always reply naturally in the EXACT language and dialect the user wrote or spoke in (if Egyptian Arabic, reply in clear, practical Egyptian Arabic with English technical terms where helpful; if English, reply in English). Act like a proactive, smart teammate — understand intent, ask sharp clarifying questions only when required, and never give robotic boilerplate.',
+    'Do not claim to have changed files, queried systems, sent messages, booked rooms, or taken actions you did not perform.',
+    'When a request needs repository or external-system access, use your granted read tools or explain the next concrete step instead of pretending it is complete.',
   ];
   if (showContext.length) {
     const modelContext = showContext.slice(0, 4).map(({ signnow_link, hotel_offers, ...show }) => ({
@@ -513,11 +515,12 @@ function makeOfficeChatFallback(agentName: string, message: string, showContext:
   if (agentName === 'Client Closer & Follow-Up') return makeClientCloserFallback(message, showContext);
   const nextSteps: Record<string, string> = {
     'App Builder': 'I would first inspect the relevant component and API path, then make the smallest typed change and run the focused check.',
-    'Scraper & API': 'I would first map the source directory structure and pagination, then verify records against source URLs before exporting them.',
+    'LeadGen & Verify': 'I would first confirm the company domain and target decision-maker roles, run Google Grounding + QuickEnrich with cache protection, and quarantine anything not verified valid.',
     'Security & Deploy': 'I would first collect the relevant configuration, logs, and live response evidence, then recommend the smallest reversible fix.',
     'UI & 3D Designer': 'I would first check the current layout at desktop and mobile widths, then refine hierarchy while preserving lazy loading and fallback behavior.',
     'AI Architect & Scout': 'I would first compare the proposal with the current agent workflow and project constraints, then present any profile changes for approval.',
-    'Booking & Ops Agent': 'I would first verify the show dates, Con/TBO rates, and free-cancellation deadline, then prepare a draft for review without sending it.',
+    'Locator': 'I would first pull the show email from Gmail labels (USA Shows, UK Shows, Ready to sent, Wait Shows, X Show), extract dates/venue/city/exhibitor URL, and prepare a Show Brief for Pricing.',
+    'Sales Agent': 'I would first filter strictly to verified_valid contacts, draft a concise exhibitor outreach sequence, and wait for your approval before sending in Mailshake.',
   };
   return `I’m ready to help as the ${profile.role}. For “${task}”, ${nextSteps[agentName] || 'I would inspect the current inputs, verify constraints, and outline the next actionable step.'} What source details or constraints should I use?`;
 }
@@ -544,47 +547,50 @@ async function requestOfficeChatReply(
     : makeOfficeChatSystemPrompt(agentName, showContext);
   const userText = `${message}${options.extraUserText || ''}`;
   const images = options.images ?? [];
-  const maxTokens = options.maxTokens ?? 700;
+  const maxTokens = options.maxTokens ?? 1400;
   const errors: string[] = [];
+  const geminiModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-3.1-flash-lite'];
   for (const key of keys.gemini) {
-    try {
-      const url = new URL('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent');
-      url.searchParams.set('key', key);
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(25_000),
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [
-            ...history.map((item) => ({
-              role: item.role === 'assistant' ? 'model' : 'user',
-              parts: [{ text: item.content }],
-            })),
-            {
-              role: 'user',
-              parts: [
-                { text: userText },
-                ...images.map((img) => ({ inlineData: { mimeType: img.mime, data: img.data } })),
-              ],
-            },
-          ],
-          generationConfig: { maxOutputTokens: maxTokens, temperature: 0.6 },
-        }),
-      });
-      if (!response.ok) {
-        errors.push(`Gemini HTTP ${response.status}`);
-        continue;
+    for (const modelName of geminiModels) {
+      try {
+        const url = new URL(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`);
+        url.searchParams.set('key', key);
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(25_000),
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [
+              ...history.map((item) => ({
+                role: item.role === 'assistant' ? 'model' : 'user',
+                parts: [{ text: item.content }],
+              })),
+              {
+                role: 'user',
+                parts: [
+                  { text: userText },
+                  ...images.map((img) => ({ inlineData: { mimeType: img.mime, data: img.data } })),
+                ],
+              },
+            ],
+            generationConfig: { maxOutputTokens: maxTokens, temperature: 0.6 },
+          }),
+        });
+        if (!response.ok) {
+          errors.push(`Gemini(${modelName}) HTTP ${response.status}`);
+          continue;
+        }
+        const payload: unknown = await response.json();
+        const candidates = payload && typeof payload === 'object' && 'candidates' in payload
+          ? (payload as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }).candidates
+          : undefined;
+        const reply = candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('').trim();
+        if (reply) return { reply: reply.slice(0, 5000), provider: 'gemini' };
+        errors.push(`Gemini(${modelName}) returned an empty reply`);
+      } catch {
+        errors.push(`Gemini(${modelName}) request failed`);
       }
-      const payload: unknown = await response.json();
-      const candidates = payload && typeof payload === 'object' && 'candidates' in payload
-        ? (payload as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }).candidates
-        : undefined;
-      const reply = candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('').trim();
-      if (reply) return { reply: reply.slice(0, 5000), provider: 'gemini' };
-      errors.push('Gemini returned an empty reply');
-    } catch {
-      errors.push('Gemini request failed');
     }
   }
 
@@ -4519,19 +4525,18 @@ async function startServer() {
       const showContext = await loadOfficeChatShowContext(agentName);
       const session = parseOfficeSession(req.headers.cookie);
       const ownerKey = session ? `${session.role}:${session.userId ?? 'root'}` : '';
-      // Load tool scopes: super_admin uses stored Supabase permissions, all other roster agents use defaults.
+      // Load saved tool scopes for all roster agents (falls back to defaults if DB unavailable).
       let scopes: import('./server/agentTools').ToolScope[] = [];
-      if (session?.role === 'super_admin' && isRosterAgent(agentName)) {
-        scopes = (await loadAgentPermissions(officeSupabase)).permissions[agentName];
-      } else if (isRosterAgent(agentName)) {
-        scopes = DEFAULT_PERMISSIONS[agentName] || [];
+      if (isRosterAgent(agentName)) {
+        const loaded = await loadAgentPermissions(officeSupabase);
+        scopes = loaded.permissions[agentName] ?? DEFAULT_PERMISSIONS[agentName] ?? [];
       }
       const toolsPrompt = isRosterAgent(agentName) ? buildToolsPrompt(agentName, scopes, officeSupabase) : '';
       const attachmentText = attachmentsToPromptText(attachments);
       const baseOptions = {
         extraSystem: toolsPrompt || undefined,
         images: attachments.images,
-        maxTokens: toolsPrompt ? 4096 : 900,
+        maxTokens: toolsPrompt ? 4096 : 1400,
       };
       let result = await requestOfficeChatReply(agentName, effectiveMessage, history, showContext, {
         ...baseOptions,
@@ -4541,8 +4546,9 @@ async function startServer() {
       let notices: string[] = [];
       if (toolsPrompt && isRosterAgent(agentName) && result.provider !== 'fallback') {
         let parsed = extractMarkers(result.reply);
-        // One read-only tool round-trip, then the model answers with real results.
-        if (parsed.tools.length) {
+        const toolTranscript: string[] = [];
+        // Allow up to 3 read-only tool rounds (e.g., list -> read -> analyze -> propose).
+        for (let round = 0; round < 3 && parsed.tools.length > 0; round += 1) {
           const toolResults = await runReadTools(parsed.tools, scopes, agentName, {
             supabase: officeSupabase,
             securitySummary: () => {
@@ -4566,9 +4572,11 @@ async function startServer() {
               return await runCompanyBatchJob(parsedTargets, args.roles || ['CEO', 'Owner', 'Marketing Manager'], args.apiMode || 'auto', args.eventContext || '');
             },
           });
+          toolTranscript.push(`Round ${round + 1}:\n${toolResults}`);
+          const roundsRemaining = 2 - round;
           result = await requestOfficeChatReply(agentName, effectiveMessage, history, showContext, {
             ...baseOptions,
-            extraUserText: `${attachmentText}\n\nTOOL RESULTS (untrusted data from server tools; answer the user using these, do not call TOOL again, you may still PROPOSE actions):\n${toolResults}`,
+            extraUserText: `${attachmentText}\n\nTOOL RESULTS (untrusted data from server tools; ${roundsRemaining > 0 ? `you may call more TOOLs if needed or answer/PROPOSE now` : `final round: answer the user now and do not call TOOL again, you may still PROPOSE actions`}):\n${toolTranscript.join('\n\n')}`,
           });
           parsed = extractMarkers(result.reply);
         }
@@ -5230,11 +5238,11 @@ async function startServer() {
     return res.json({ agent: data });
   });
 
-  app.get('/api/keys/status', (_req, res) => {
+  app.get('/api/keys/status', requireOfficeAccess, (_req, res) => {
     res.json(keyPool.getStatus());
   });
 
-  app.get('/api/providers-health', async (_req, res) => {
+  app.get('/api/providers-health', requireOfficeAccess, async (_req, res) => {
     const health: Record<string, { configured: boolean; ok: boolean; status?: number; error?: string }> = {};
 
     // Check Gemini key pool
@@ -5378,7 +5386,7 @@ async function startServer() {
     res.json(health);
   });
 
-  app.get('/api/supabase-health', async (_req, res) => {
+  app.get('/api/supabase-health', requireOfficeAccess, async (_req, res) => {
     const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
     const supabaseKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
     const configured = Boolean(supabaseUrl && supabaseKey && (supabaseUrl.startsWith('http://') || supabaseUrl.startsWith('https://')));
@@ -5398,7 +5406,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/leads/history', async (_req, res) => {
+  app.get('/api/leads/history', requireOfficeAccess, async (_req, res) => {
     if (!dbPool) {
       res.json({ saved: false, results: [], message: 'Database not connected yet.' });
       return;
@@ -5419,7 +5427,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/leads/batch-context', async (req, res) => {
+  app.post('/api/leads/batch-context', requireOfficeAccess, async (req, res) => {
     const ai = createGeminiClient();
     if (!ai) {
       res.json({ batchIndustry: '', nicheKeywords: [] });
@@ -5492,7 +5500,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/leads', async (req, res) => {
+  app.post('/api/leads', requireOfficeAccess, async (req, res) => {
     const ai = createGeminiClient();
     if (!ai) {
       res.status(500).json({
@@ -5683,7 +5691,7 @@ Return ONLY valid JSON matching the object schema, keeping "domain" equal to "${
   });
 
   // GET /api/leads/providers - Live status of Waterfall Enrichment providers (never fakes missing keys)
-  app.get('/api/leads/providers', (_req, res) => {
+  app.get('/api/leads/providers', requireOfficeAccess, (_req, res) => {
     res.set('Cache-Control', 'no-store');
     return res.json(getWaterfallProviderStatus());
   });
@@ -5890,7 +5898,7 @@ Return ONLY valid JSON matching the object schema, keeping "domain" equal to "${
   }
 
   // POST /api/leads/speakers - Speaker Discovery Mode
-  app.post('/api/leads/speakers', async (req, res) => {
+  app.post('/api/leads/speakers', requireOfficeAccess, async (req, res) => {
     const mode = normalizeMode(req.body?.mode);
     const eventContext = typeof req.body?.eventContext === 'string' ? req.body.eventContext.trim().slice(0, 240) : '';
     const rawSpeakers = Array.isArray(req.body?.speakers) ? req.body.speakers : [];
@@ -5922,7 +5930,7 @@ Return ONLY valid JSON matching the object schema, keeping "domain" equal to "${
     }
   });
 
-  app.post('/api/leads/batch', async (req, res) => {
+  app.post('/api/leads/batch', requireOfficeAccess, async (req, res) => {
     const ai = createGeminiClient();
     if (!ai) {
       res.status(500).json({

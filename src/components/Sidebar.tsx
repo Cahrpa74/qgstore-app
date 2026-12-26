@@ -243,7 +243,7 @@ export default function Sidebar({
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-4">
+        <nav className="flex-1 overflow-y-auto custom-scrollbar px-3 py-4 space-y-4">
           {groupedSections.map((group, groupIndex) => (
             <div key={group.id}>
               {groupIndex > 0 && (

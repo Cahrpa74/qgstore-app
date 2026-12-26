@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DollarSign,
   RefreshCw,
@@ -6,6 +6,7 @@ import {
   TrendingDown,
   MapPin,
   FileText,
+  Upload,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
@@ -56,7 +57,10 @@ export default function PricingRates() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [syncing, setSyncing] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [notice, setNotice] = useState('');
   const [nights, setNights] = useState('');
+  const xlsxInputRef = useRef<HTMLInputElement | null>(null);
 
   const fetchShows = useCallback(async () => {
     setLoading(true);
@@ -133,6 +137,35 @@ export default function PricingRates() {
     }
   };
 
+  const handleXlsxUpload = async (file: File | null) => {
+    if (!file) return;
+    setUploading(true);
+    setError('');
+    setNotice('');
+    try {
+      const buffer = await file.arrayBuffer();
+      let binary = '';
+      const bytes = new Uint8Array(buffer);
+      for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+      const base64 = btoa(binary);
+      const response = await fetch('/api/office/shows/parse-xlsx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ filename: file.name, base64 }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || `Upload failed (${response.status}).`);
+      setNotice(`Imported pricing sheet: ${payload.pricing?.show_name || file.name}`);
+      await fetchShows();
+    } catch (err: any) {
+      setError(err instanceof Error ? err.message : 'Unable to import pricing spreadsheet.');
+    } finally {
+      setUploading(false);
+      if (xlsxInputRef.current) xlsxInputRef.current.value = '';
+    }
+  };
+
   const nightsNumber = Number(nights);
   const nightsValid = nights.trim() !== '' && Number.isFinite(nightsNumber) && nightsNumber > 0;
 
@@ -171,14 +204,29 @@ export default function PricingRates() {
             Convention vs Direct rates · TBO / Travellanda cancellation checks
           </p>
         </div>
-        <div className="flex items-end gap-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <input
+            ref={xlsxInputRef}
+            type="file"
+            accept=".xlsx,.xls"
+            className="hidden"
+            onChange={(e) => void handleXlsxUpload(e.target.files?.[0] ?? null)}
+          />
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => xlsxInputRef.current?.click()}
+            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-gold-400/30 bg-gold-500/15 text-[10px] font-mono font-bold text-gold-300 uppercase tracking-wider hover:bg-gold-500/25 disabled:opacity-50 transition-all cursor-pointer"
+          >
+            <Upload className="w-3 h-3" /> {uploading ? 'IMPORTING…' : 'UPLOAD XLSX'}
+          </button>
           <button
             type="button"
             disabled={syncing}
             onClick={handleSync}
-            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-white/10 bg-black/40 text-[10px] font-mono font-bold text-gold-300 uppercase tracking-wider hover:bg-white/5 disabled:opacity-50 transition-all"
+            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-white/10 bg-black/40 text-[10px] font-mono font-bold text-gold-300 uppercase tracking-wider hover:bg-white/5 disabled:opacity-50 transition-all cursor-pointer"
           >
-            <RefreshCw className="w-3 h-3 animate-spin" /> {syncing ? 'SYNCING…' : 'SYNC SOURCES'}
+            <RefreshCw className={cn('w-3 h-3', syncing && 'animate-spin')} /> {syncing ? 'SYNCING…' : 'SYNC SOURCES'}
           </button>
           <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-white/10 bg-black/40">
             <span className="text-[9px] font-mono text-slate-400 uppercase">Nights</span>
@@ -194,6 +242,11 @@ export default function PricingRates() {
         </div>
       </div>
 
+      {notice && (
+        <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-4 py-3 text-[10px] font-mono text-emerald-300 uppercase tracking-tighter">
+          {notice}
+        </div>
+      )}
       {error && (
         <div className="rounded-lg border border-rose-500/20 bg-rose-500/5 px-4 py-3 text-[10px] font-mono text-rose-400 uppercase tracking-tighter">
           {error}
@@ -216,13 +269,13 @@ export default function PricingRates() {
               </tr>
             </thead>
             <tbody>
-              {shows.length === 0 ? (
+              {rateRows.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-4 py-12 text-center">
                     <div className="flex flex-col items-center gap-2">
                       <FileText className="w-8 h-8 text-slate-700/50" />
-                      <p className="text-[10px] text-slate-500 font-mono uppercase tracking-tighter">
-                        {loading ? 'Loading rates…' : 'No priced shows available yet.'}
+                      <p className="text-[10px] text-slate-400 font-mono uppercase tracking-tighter">
+                        {loading ? 'Loading rates…' : shows.length === 0 ? 'No priced shows available yet. Upload an .xlsx sheet or sync sources.' : 'Shows loaded, but no hotel offers have been parsed yet. Upload an .xlsx pricing sheet.'}
                       </p>
                     </div>
                   </td>
@@ -295,16 +348,9 @@ export default function PricingRates() {
                       </td>
                       <td className="px-4 py-3 text-[10px] font-mono">
                         {show.cancellation_deadline ? (
-                          <div className="flex flex-col gap-0.5">
-                            <span className={`font-bold text-sm ${
-                              show.booking_platform ? 'text-emerald-400' : 'text-slate-300'
-                            }`}>
-                              {show.booking_platform}
-                            </span>
-                            <span className="text-[9px] text-slate-500 uppercase">
-                              Cancel by {show.cancellation_deadline}
-                            </span>
-                          </div>
+                          <span className="text-[10px] text-emerald-300 font-mono uppercase">
+                            Cancel by {show.cancellation_deadline}
+                          </span>
                         ) : (
                           <span className="text-slate-500 italic">No deadline recorded</span>
                         )}

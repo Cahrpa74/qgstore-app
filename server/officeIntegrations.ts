@@ -10,6 +10,8 @@ export interface OfficeEmailMessage {
   body: string;
   received_at: string;
   attachments: OfficeEmailAttachment[];
+  label?: string;
+  from?: string;
 }
 
 export interface OfficeIntegrationFlags {
@@ -230,14 +232,26 @@ async function fetchImapMessages(
     const sentMailbox = mailboxes.find(({ attributes }) => /\\Sent\b/i.test(attributes))?.mailbox ||
       mailboxes.find(({ mailbox }) => /(?:^|[\\/ ])sent(?: items| mail)?$/i.test(mailbox))?.mailbox ||
       preferredSentMailbox;
-    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+    const showLabelMailboxes = mailboxes
+      .filter(({ mailbox }) => /(?:^|\/)(?:usa shows|uk shows|ready to sent|wait shows|x\s*show)$/i.test(mailbox.trim()))
+      .map(({ mailbox }) => mailbox);
+    const targetMailboxes = [...new Set(['INBOX', ...showLabelMailboxes, sentMailbox])];
+    const sinceDays = Number(process.env.IMAP_SYNC_DAYS) || 120;
+    const maxPerMailbox = Number(process.env.IMAP_MAX_PER_MAILBOX) || 80;
+    const since = new Date(Date.now() - sinceDays * 24 * 60 * 60 * 1000)
       .toLocaleDateString('en-GB', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' })
       .replace(/ /g, '-');
+    const seenKeys = new Set<string>();
     const messages: OfficeEmailMessage[] = [];
-    for (const mailbox of [...new Set(['INBOX', sentMailbox])]) {
-      await command(`SELECT ${quoteImap(mailbox)}`);
+    for (const mailbox of targetMailboxes) {
+      try {
+        await command(`SELECT ${quoteImap(mailbox)}`);
+      } catch {
+        continue;
+      }
       const search = (await command(`SEARCH SINCE ${since}`)).toString('latin1');
-      const ids = (search.match(/\* SEARCH([^\r\n]*)/)?.[1] || '').trim().split(/\s+/).filter(Boolean);
+      const allIds = (search.match(/\* SEARCH([^\r\n]*)/)?.[1] || '').trim().split(/\s+/).filter(Boolean);
+      const ids = allIds.slice(-maxPerMailbox);
       for (let offset = 0; offset < ids.length; offset += 50) {
         const batch = ids.slice(offset, offset + 50);
         const response = await command(`FETCH ${batch.join(',')} (BODY.PEEK[])`);
@@ -251,10 +265,17 @@ async function fetchImapMessages(
           const source = response.subarray(start, start + length).toString('utf8');
           const [rawHeaders] = splitHeaderBody(source);
           const headers = readHeaders(rawHeaders);
+          const subject = decodeMimeHeader(headers.subject || '(no subject)');
+          const from = decodeMimeHeader(headers.from || '');
+          const dedupeKey = headers['message-id'] || `${subject}|${headers.date || ''}`;
+          if (seenKeys.has(dedupeKey)) continue;
+          seenKeys.add(dedupeKey);
           const parsed = parseMimeParts(source);
           const receivedAt = headers.date ? Date.parse(headers.date) : NaN;
           messages.push({
-            subject: decodeMimeHeader(headers.subject || '(no subject)'),
+            subject,
+            from,
+            label: mailbox,
             body: parsed.body.slice(0, 30_000),
             received_at: Number.isFinite(receivedAt) ? new Date(receivedAt).toISOString() : new Date().toISOString(),
             attachments: parsed.attachments,

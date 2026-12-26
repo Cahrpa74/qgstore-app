@@ -1137,7 +1137,7 @@ const LeadFinder = () => {
   return (
     <div className="grid grid-cols-12 gap-6 items-start h-full">
       {/* Left Search Sidebar */}
-      <aside className="col-span-12 lg:col-span-3 space-y-6 lg:h-[calc(100vh-180px)] lg:sticky lg:top-24">
+      <aside className="col-span-12 lg:col-span-3 space-y-6 lg:max-h-[calc(100vh-148px)] lg:overflow-y-auto custom-scrollbar lg:pr-1 lg:sticky lg:top-24">
         <div className="glass-panel p-5 space-y-4">
            <div className="flex items-center justify-between gap-2">
              <h3 className="text-xs font-bold text-white uppercase tracking-[0.2em]">
@@ -1218,13 +1218,13 @@ const LeadFinder = () => {
                     }}
                     placeholder="identity@protocol.io"
                     className={cn(
-                      "w-full input-dark pl-9 transition-all",
+                      "w-full input-dark input-dark-icon transition-all",
                       emailError && "border-rose-500/50 bg-rose-500/5 focus:border-rose-500"
                     )}
                   />
                   <Mail className={cn(
-                    "absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 transition-colors",
-                    emailError ? "text-rose-500" : "text-slate-600 group-hover:text-slate-400"
+                    "absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none transition-colors",
+                    emailError ? "text-rose-500" : "text-slate-500 group-hover:text-gold-400"
                   )} />
                 </div>
                 <AnimatePresence>
@@ -1431,39 +1431,47 @@ const LeadFinder = () => {
                 </div>
               )}
               <div>
-                <input 
+                <label htmlFor="leadgen-target-roles" className="text-[10px] text-slate-400 uppercase block mb-1.5 font-mono">
+                  Target Decision-Maker Roles
+                </label>
+                <input
+                  id="leadgen-target-roles"
                   value={roles}
                   onChange={e => setRoles(e.target.value)}
+                  placeholder="CEO, Owner, Marketing Manager"
                   className="w-full input-dark"
                 />
               </div>
               <div>
-                <label className="text-[10px] text-slate-500 uppercase block mb-1.5 font-mono">API Execution Mode</label>
+                <label className="text-[10px] text-slate-400 uppercase block mb-1.5 font-mono">API Execution Mode</label>
                 <select
                   value={apiMode}
                   disabled={loading}
                   onChange={e => setApiMode(e.target.value as ApiTierMode)}
                   className="w-full input-dark text-xs font-mono text-gold-300 disabled:opacity-50"
                 >
-                  <option value="auto">AUTO (Free + Paid Seamless)</option>
-                  <option value="free">FREE_SAFE (High-Quota Lite)</option>
-                  <option value="paid">PAID_GROUNDED (Live Web Search)</option>
+                  <option value="auto">Auto (Free + Grounded)</option>
+                  <option value="free">Free Safe (High Quota)</option>
+                  <option value="paid">Grounded (Live Web Search)</option>
                 </select>
               </div>
-              <button 
+              <button
                 type="submit"
                 disabled={loading}
-                className="w-full h-11 mt-4 bg-gradient-to-r from-gold-600/80 to-blue-600/80 hover:from-gold-500 hover:to-blue-500 text-white rounded-lg flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-[0.1em] shadow-[0_4px_20px_rgba(34,211,238,0.2)] disabled:opacity-50 transition-all font-mono"
+                className="w-full h-11 mt-3 btn-gradient text-[#0a0800] flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
                 {loading ? (
                   <span className="flex flex-col items-center">
-                    <Activity className="w-4 h-4 animate-spin mb-1" />
-                    <span className="text-[8px] animate-pulse">
-                      PROCESSING_{Math.min(currentIndex + 1, statuses.length || totalTargets)}_OF_{statuses.length || totalTargets}
+                    <Activity className="w-4 h-4 animate-spin mb-0.5" />
+                    <span className="text-[9px] animate-pulse">
+                      Processing {Math.min(currentIndex + 1, statuses.length || totalTargets)} of {statuses.length || totalTargets}
                     </span>
                   </span>
                 ) : (
-                  <>INITIATE_BULK_EXFILTRATION</>
+                  <>
+                    <Search className="w-3.5 h-3.5" />
+                    <span>{discoveryMode === 'speakers' ? 'Discover Speakers' : 'Start Lead Discovery'}</span>
+                  </>
                 )}
               </button>
               {loading && (
@@ -1934,9 +1942,23 @@ const LeadFinder = () => {
               );
             })
           ) : !loading && (
-            <div className="glass-panel p-12 min-h-[400px] flex flex-col items-center justify-center opacity-20">
-              <Globe className="w-16 h-16 mb-4 animate-[pulse_4s_infinite]" />
-              <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-center max-w-xs">System_Awaiting_Bulk_Query_Initialization_Sequence</p>
+            <div className="glass-panel p-10 min-h-[420px] flex flex-col items-center justify-center text-center border border-white/10">
+              <div className="w-14 h-14 rounded-2xl border border-gold-400/25 bg-gold-500/10 flex items-center justify-center mb-4">
+                <Globe className="w-7 h-7 text-gold-400" />
+              </div>
+              <h3 className="text-base font-semibold text-white">
+                {discoveryMode === 'speakers' ? 'Ready for Speaker Discovery' : 'Ready for Lead Discovery'}
+              </h3>
+              <p className="text-xs text-slate-400 max-w-md mt-2 leading-relaxed">
+                {discoveryMode === 'speakers'
+                  ? 'Paste speaker names (optionally with company or event hint) on the left to discover verified emails and LinkedIn profiles.'
+                  : 'Enter company names or domains (or import a CSV/XLSX list) on the left. Results include verified contacts, MX status, and one-click Excel/CSV export.'}
+              </p>
+              <div className="mt-6 flex flex-wrap justify-center gap-2 text-[10px] font-mono text-slate-300">
+                <span className="px-2.5 py-1 rounded-lg border border-white/10 bg-white/[0.03]">1. Paste targets</span>
+                <span className="px-2.5 py-1 rounded-lg border border-white/10 bg-white/[0.03]">2. Set decision-maker roles</span>
+                <span className="px-2.5 py-1 rounded-lg border border-white/10 bg-white/[0.03]">3. Run &amp; export Valid Only</span>
+              </div>
             </div>
           )}
           
@@ -2309,7 +2331,10 @@ export default function App() {
                 </h1>
                 <div className="flex items-center gap-2 text-[9px] uppercase tracking-[0.25em] text-slate-400 font-bold">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
-                  {pathSectionForAuth ? `${pathSectionForAuth}.qgstore.shop` : 'Core_Protocol_Active'}
+                  {(() => {
+                    const displaySub = Object.entries(SUBDOMAIN_SECTION_MAP).find(([, sec]) => sec === activeSection)?.[0];
+                    return displaySub ? `${displaySub}.qgstore.shop` : 'qgstore.shop';
+                  })()}
                 </div>
               </div>
             </div>
