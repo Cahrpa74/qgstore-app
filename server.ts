@@ -5769,7 +5769,27 @@ Return ONLY valid JSON matching the object schema, keeping "domain" equal to "${
     if (!ai) {
       throw { message: 'GEMINI_API_KEY is not configured on the server.', status: 500, code: 'MISSING_API_KEY', isQuotaExhausted: false };
     }
-    const cleanSpeakers = speakers.slice(0, 4).filter((s) => s.name.trim().length >= 2);
+    const cleanSpeakers = speakers.slice(0, 4).map((s) => {
+      const rawName = (s.name || '').trim();
+      let cleanName = rawName;
+      let companyHint = (s.companyHint || '').trim();
+      const parenMatch = rawName.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+      if (parenMatch) {
+        cleanName = parenMatch[1].trim();
+        if (!companyHint) companyHint = parenMatch[2].trim();
+      } else {
+        const dashMatch = rawName.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+        if (dashMatch && !companyHint) {
+          cleanName = dashMatch[1].trim();
+          companyHint = dashMatch[2].trim();
+        }
+      }
+      return {
+        ...s,
+        name: cleanName,
+        companyHint,
+      };
+    }).filter((s) => s.name.length >= 2);
     const effectiveMode: ApiTierMode = mode === 'free' ? 'free' : 'paid';
 
     const speakerSchema = {
@@ -5817,10 +5837,14 @@ Return ONLY valid JSON matching the object schema, keeping "domain" equal to "${
     for (let i = 0; i < cleanSpeakers.length; i += 1) {
       const input = cleanSpeakers[i];
       const raw = (items[i] ?? {}) as Record<string, unknown>;
-      const companyName = typeof raw.companyName === 'string' && raw.companyName.trim()
+      const companyName = typeof raw.companyName === 'string' && raw.companyName.trim() && raw.companyName.trim().toLowerCase() !== 'unresolved company'
         ? raw.companyName.trim()
         : (input.companyHint || 'Unresolved Company');
-      const resolvedDomain = normalizeDomain(raw.domain) || normalizeDomain(input.urlHint);
+      let resolvedDomain = normalizeDomain(raw.domain) || normalizeDomain(input.urlHint);
+      // If Gemini didn't return a domain, try deriving a candidate from companyHint when it's already a domain.
+      if (!resolvedDomain && input.companyHint && /^[a-z0-9-]+\.[a-z]{2,}$/i.test(input.companyHint.trim())) {
+        resolvedDomain = normalizeDomain(input.companyHint);
+      }
       const role = typeof raw.role === 'string' && raw.role.trim() ? raw.role.trim() : 'Speaker';
       const linkedinUrl = typeof raw.linkedinUrl === 'string' && raw.linkedinUrl.includes('linkedin.com') ? raw.linkedinUrl.trim() : undefined;
       const sourceUrl = sanitizeSourceUrl(raw.sourceUrl, resolvedDomain);
@@ -5845,10 +5869,11 @@ Return ONLY valid JSON matching the object schema, keeping "domain" equal to "${
       const wfProviders = getWaterfallProviderStatus();
       const usedSources = new Set<EnrichmentSource>(['Google Grounding']);
       if (leadItem.email_type !== 'VERIFIED' || leadItem.email_verified_status === 'INVALID') {
+        const qeCompany = companyName !== 'Unresolved Company' ? companyName : (input.companyHint || undefined);
         let hits: WaterfallContact[] = [];
-        if (wfProviders.apollo) hits = await enrichWithApollo({ domain: finalDomain, company: companyName, fullName: input.name });
-        if (!hits.length && wfProviders.snov) hits = await enrichWithSnov({ domain: finalDomain, fullName: input.name });
-        if (!hits.length && wfProviders.quickEnrich) hits = await enrichWithQuickEnrich({ domain: finalDomain, company: companyName, fullName: input.name, linkedinUrl });
+        if (wfProviders.apollo) hits = await enrichWithApollo({ domain: finalDomain || undefined, company: qeCompany, fullName: input.name });
+        if (!hits.length && wfProviders.snov) hits = await enrichWithSnov({ domain: finalDomain || undefined, fullName: input.name });
+        if (!hits.length && wfProviders.quickEnrich) hits = await enrichWithQuickEnrich({ domain: finalDomain || undefined, company: qeCompany, fullName: input.name, linkedinUrl });
         const best = hits.find((h) => h.email && !isIgnoredEmail(h.email));
         if (best) {
           leadItem.email_placeholder = best.email;

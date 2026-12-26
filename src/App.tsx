@@ -594,11 +594,40 @@ const LeadFinder = () => {
     };
 
     const parseSpeakerInput = (line: string): SpeakerInput => {
-      const parts = line.split('|').map((p) => p.trim());
+      const cleaned = line.trim();
+      if (cleaned.includes('|')) {
+        const parts = cleaned.split('|').map((p) => p.trim());
+        return {
+          name: parts[0] || cleaned,
+          companyHint: parts[1] || '',
+          urlHint: parts[2] || '',
+          eventHint: eventContext.trim() || undefined,
+        };
+      }
+      // Support "Name (Company)" format, e.g. "Adrienne Uphoff (Everpure)"
+      const parenMatch = cleaned.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+      if (parenMatch) {
+        return {
+          name: parenMatch[1].trim(),
+          companyHint: parenMatch[2].trim(),
+          urlHint: '',
+          eventHint: eventContext.trim() || undefined,
+        };
+      }
+      // Support "Name - Company" format
+      const dashMatch = cleaned.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+      if (dashMatch) {
+        return {
+          name: dashMatch[1].trim(),
+          companyHint: dashMatch[2].trim(),
+          urlHint: '',
+          eventHint: eventContext.trim() || undefined,
+        };
+      }
       return {
-        name: parts[0] || line.trim(),
-        companyHint: parts[1] || '',
-        urlHint: parts[2] || '',
+        name: cleaned,
+        companyHint: '',
+        urlHint: '',
         eventHint: eventContext.trim() || undefined,
       };
     };
@@ -1284,7 +1313,7 @@ const LeadFinder = () => {
                     setBulkInput(e.target.value);
                     if (hasSubmitted && e.target.value.trim()) setTargetError('');
                   }}
-                  placeholder={discoveryMode === 'speakers' ? "Jane Doe | Acme Corp | acme.com\nJohn Smith | Event Name\nSara Ali" : "google.com\nMicrosoft\napple.io"}
+                  placeholder={discoveryMode === 'speakers' ? "Adrienne Uphoff (Everpure)\nJane Doe | Acme Corp | acme.com\nJohn Smith - Event Name" : "google.com\nMicrosoft\napple.io"}
                   className={cn(
                     "w-full input-dark resize-none custom-scrollbar",
                     targetError && "border-rose-500/50 bg-rose-500/5 focus:border-rose-500"

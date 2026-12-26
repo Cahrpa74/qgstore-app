@@ -70,6 +70,15 @@
     padding-left: 2.5rem;
   }
 
+  .input-dark:-webkit-autofill,
+  .input-dark:-webkit-autofill:hover,
+  .input-dark:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 1000px #0f0c05 inset !important;
+    -webkit-text-fill-color: #e9d49a !important;
+    caret-color: #e9d49a;
+    transition: background-color 9999s ease-in-out 0s;
+  }
+
   .input-dark:focus {
     box-shadow: 0 0 0 1px var(--color-brand-gold), 0 0 15px rgba(212, 175, 55, 0.15);
   }
