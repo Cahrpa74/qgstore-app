@@ -5486,7 +5486,23 @@ async function startServer() {
         content: row.content.trim()
       });
     }
+    const updateChatAgentStatus = async (status, task) => {
+      if (!officeSupabase) return;
+      try {
+        await officeSupabase.from("agent_status").upsert(
+          {
+            agent_name: agentName,
+            status,
+            current_task: task.slice(0, 180),
+            updated_at: (/* @__PURE__ */ new Date()).toISOString()
+          },
+          { onConflict: "agent_name" }
+        );
+      } catch {
+      }
+    };
     try {
+      await updateChatAgentStatus("working", effectiveMessage.replace(/\s+/g, " ").trim());
       const showContext = await loadOfficeChatShowContext(agentName);
       const session = parseOfficeSession(req.headers.cookie);
       const ownerKey = session ? `${session.role}:${session.userId ?? "root"}` : "";
@@ -5583,8 +5599,10 @@ ${reply}`;
         } catch {
         }
       }
+      await updateChatAgentStatus("done", "Completed reply");
       return res.json({ ...result, reply: finalReply, action_previews: actionPreviews });
     } catch {
+      await updateChatAgentStatus("error", "Chat provider unavailable");
       return res.status(502).json({ error: "Configured chat providers are unavailable. Please try again." });
     }
   });

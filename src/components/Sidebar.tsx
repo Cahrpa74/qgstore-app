@@ -166,18 +166,17 @@ export default function Sidebar({
   };
 
   const handleSectionSelect = (section: SectionItem, event?: React.MouseEvent) => {
-    if (isProduction && section.subdomain !== currentSubdomain) {
-      const targetUrl = `https://qgstore.shop/${section.subdomain}`;
-      if (window.__qgLiveScreenActive || event?.ctrlKey || event?.metaKey || event?.shiftKey) {
-        window.open(targetUrl, '_blank', 'noopener,noreferrer');
-        return;
-      }
-      window.location.assign(targetUrl);
-      return;
-    }
     if (event?.ctrlKey || event?.metaKey || event?.shiftKey) {
       openSectionInNewTab(section);
       return;
+    }
+    // SPA Keep-Alive navigation: preserves running Agent chats, LeadGen batches,
+    // and Live Screen sessions across module switches instead of reloading the page.
+    if (isProduction) {
+      const nextPath = `/${section.subdomain}`;
+      if (window.location.pathname !== nextPath) {
+        window.history.pushState({ section: section.id }, '', nextPath);
+      }
     }
     onSelect(section.id);
   };

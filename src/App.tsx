@@ -2354,14 +2354,21 @@ export default function App() {
 
   useEffect(() => {
     if (!officeAuthed) return;
-    if (pathSectionForAuth) {
-      if (activeSection !== pathSectionForAuth) setActiveSection(pathSectionForAuth);
-      return;
-    }
     if (effectiveAllowedSections.length > 0 && !effectiveAllowedSections.includes(activeSection)) {
       setActiveSection(effectiveAllowedSections[0]);
     }
-  }, [officeAuthed, pathSectionForAuth, effectiveAllowedSections, activeSection]);
+  }, [officeAuthed, effectiveAllowedSections, activeSection]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const next = getPathSection() ?? getSubdomainSection();
+      if (next && effectiveAllowedSections.includes(next)) {
+        setActiveSection(next);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [effectiveAllowedSections]);
 
   const handleOfficeLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -2608,7 +2615,7 @@ export default function App() {
                 </div>
               ) : (
                 <div className="flex-1 min-h-screen w-full">
-                  {(pathSectionForAuth ? [pathSectionForAuth] : effectiveAllowedSections).map((id) => (
+                  {effectiveAllowedSections.map((id) => (
                     <div
                       key={id}
                       className={cn(
