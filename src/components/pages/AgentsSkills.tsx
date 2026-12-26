@@ -831,7 +831,7 @@ export default function AgentsSkills() {
             <span className="text-[10px] font-mono text-slate-500">{AGENTS_META.length} Agents</span>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-2 space-y-1">
+          <div className="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-1">
             {AGENTS_META.map((meta) => {
               const state = agents.find((a) => a.agent_name === meta.name);
               const status: AgentStatus = state?.status || 'idle';
@@ -972,7 +972,7 @@ export default function AgentsSkills() {
             </div>
           )}
 
-          <div className="flex-1 overflow-y-auto px-5 py-5 space-y-4 max-h-[460px]">
+          <div className="flex-1 overflow-y-auto custom-scrollbar px-5 py-5 space-y-4 max-h-[460px]">
             {activeMessages.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center py-10 max-w-lg mx-auto">
                 <div className={cn('w-12 h-12 rounded-2xl border flex items-center justify-center mb-3', activeMeta.accentBadge)}>
@@ -1031,7 +1031,7 @@ export default function AgentsSkills() {
                           <span className="font-mono text-[10px] text-slate-400">scope: {action.required_scope}</span>
                         </div>
                         <p className="mt-1.5 text-white">{action.summary}</p>
-                        <pre className="mt-2 max-h-40 overflow-auto rounded-lg bg-black/40 border border-white/10 p-2 text-[10px] font-mono whitespace-pre-wrap break-words text-slate-300">
+                        <pre className="mt-2 max-h-40 overflow-auto custom-scrollbar rounded-lg bg-black/40 border border-white/10 p-2 text-[10px] font-mono whitespace-pre-wrap break-words text-slate-300">
                           {JSON.stringify(action.payload_preview, null, 2)}
                         </pre>
                         {blocked && (

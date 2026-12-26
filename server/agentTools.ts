@@ -416,18 +416,65 @@ interface CommitFileSpec {
   edits?: FileEditSpec[];
 }
 
+function applyTargetedEdit(source: string, target: string, replacement: string): { ok: true; next: string } | { ok: false } {
+  // 1. Exact match (fastest path)
+  if (source.includes(target)) {
+    return { ok: true, next: source.replace(target, () => replacement) };
+  }
+  // 2. Line-ending normalized match (fixes CRLF vs LF mismatches from Windows commits / LLMs)
+  const useCrlf = source.includes('\r\n');
+  const normSource = source.replace(/\r\n/g, '\n');
+  const normTarget = target.replace(/\r\n/g, '\n');
+  const normReplacement = replacement.replace(/\r\n/g, '\n');
+  if (normSource.includes(normTarget)) {
+    const updated = normSource.replace(normTarget, () => normReplacement);
+    return { ok: true, next: useCrlf ? updated.replace(/\n/g, '\r\n') : updated };
+  }
+  // 3. Unique line-trimmed block match (tolerates minor indentation / trailing-space drift)
+  const srcLines = normSource.split('\n');
+  const tgtLines = normTarget.split('\n').map((l) => l.trim());
+  while (tgtLines.length && !tgtLines[0]) tgtLines.shift();
+  while (tgtLines.length && !tgtLines[tgtLines.length - 1]) tgtLines.pop();
+  if (tgtLines.length >= 2) {
+    let matchIdx = -1;
+    let matches = 0;
+    for (let i = 0; i <= srcLines.length - tgtLines.length; i += 1) {
+      let allMatch = true;
+      for (let j = 0; j < tgtLines.length; j += 1) {
+        if (srcLines[i + j].trim() !== tgtLines[j]) {
+          allMatch = false;
+          break;
+        }
+      }
+      if (allMatch) {
+        matchIdx = i;
+        matches += 1;
+        if (matches > 1) break;
+      }
+    }
+    if (matches === 1 && matchIdx >= 0) {
+      const updatedLines = [
+        ...srcLines.slice(0, matchIdx),
+        ...normReplacement.split('\n'),
+        ...srcLines.slice(matchIdx + tgtLines.length),
+      ];
+      const updated = updatedLines.join('\n');
+      return { ok: true, next: useCrlf ? updated.replace(/\n/g, '\r\n') : updated };
+    }
+  }
+  return { ok: false };
+}
+
 async function githubCommitPr(payload: CommitPrPayload): Promise<string> {
   const repo = await gh('GET', '');
   if (repo.status !== 200) throw ghError('Unable to access repository', repo);
   const base: string = repo.json.default_branch || 'main';
-  const ref = await gh('GET', `/git/ref/heads/${encodeURIComponent(base)}`);
-  if (ref.status !== 200) throw ghError('Unable to read base branch', ref);
-  const branch = `agent/${payload.branch}-${Date.now().toString(36)}`;
-  const created = await gh('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: ref.json.object.sha });
-  if (created.status !== 201) throw ghError('Unable to create branch', created);
 
+  // Validate and prepare all file edits on the base branch BEFORE creating any new branch
+  // so failed snippet matches never leave orphan agent/* branches on GitHub.
+  const prepared: Array<{ path: string; nextContent: string; sha?: string }> = [];
   for (const file of payload.files) {
-    const existing = await gh('GET', `/contents/${encodeURI(file.path)}?ref=${encodeURIComponent(branch)}`);
+    const existing = await gh('GET', `/contents/${encodeURI(file.path)}?ref=${encodeURIComponent(base)}`);
     let nextContent: string;
     if (Array.isArray(file.edits) && file.edits.length > 0) {
       if (existing.status !== 200 || !existing.json?.content) {
@@ -435,22 +482,39 @@ async function githubCommitPr(payload: CommitPrPayload): Promise<string> {
       }
       nextContent = Buffer.from(String(existing.json.content), 'base64').toString('utf8');
       for (const edit of file.edits) {
-        if (!edit.target || !nextContent.includes(edit.target)) {
-          throw new Error(`Target snippet not found in ${file.path}; re-read the file before editing.`);
+        if (!edit.target) {
+          throw new Error(`Empty edit target for ${file.path}; re-read the file before editing.`);
         }
-        nextContent = nextContent.replace(edit.target, () => edit.replacement);
+        const applied = applyTargetedEdit(nextContent, edit.target, edit.replacement);
+        if (!applied.ok) {
+          throw new Error(`Target snippet not found in ${file.path}. Call github_read on ${file.path} first so your target matches the latest version on ${base}.`);
+        }
+        nextContent = applied.next;
       }
     } else if (typeof file.content === 'string' && file.content.length > 0) {
       nextContent = file.content;
     } else {
       throw new Error(`File ${file.path} has neither content nor edits.`);
     }
+    prepared.push({
+      path: file.path,
+      nextContent,
+      sha: existing.status === 200 && existing.json?.sha ? String(existing.json.sha) : undefined,
+    });
+  }
 
+  const ref = await gh('GET', `/git/ref/heads/${encodeURIComponent(base)}`);
+  if (ref.status !== 200) throw ghError('Unable to read base branch', ref);
+  const branch = `agent/${payload.branch}-${Date.now().toString(36)}`;
+  const created = await gh('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: ref.json.object.sha });
+  if (created.status !== 201) throw ghError('Unable to create branch', created);
+
+  for (const file of prepared) {
     const put = await gh('PUT', `/contents/${encodeURI(file.path)}`, {
       message: payload.title.slice(0, 120),
-      content: Buffer.from(nextContent, 'utf8').toString('base64'),
+      content: Buffer.from(file.nextContent, 'utf8').toString('base64'),
       branch,
-      ...(existing.status === 200 && existing.json?.sha ? { sha: existing.json.sha } : {}),
+      ...(file.sha ? { sha: file.sha } : {}),
     });
     if (put.status !== 200 && put.status !== 201) throw ghError(`Unable to write ${file.path}`, put);
   }
@@ -819,7 +883,7 @@ export function buildToolsPrompt(_agent: RosterAgent, scopes: ToolScope[], supab
   if (scopes.includes('github_repo')) {
     lines.push(
       `- Full-site repo scope on ${GITHUB_REPO}: github_list {"path":"src"} and github_read {"path":"src/App.tsx","start_line":1,"end_line":250} (paths allowed: src/, server/, public/, docs/, scripts/, .agents/skills/, .claude/skills/, and root config/docs files).`,
-      '- PROPOSE code/CSS/layout edits (human approves via Approve & Execute): <<PROPOSE {"type":"github_commit_pr","title":"...","description":"...","branch":"short-slug","files":[{"path":"src/x.tsx","edits":[{"target":"exact existing code","replacement":"new code"}]}]}>> (or use "content":"FULL file" for new/small files).',
+      '- PROPOSE code/CSS/layout edits (human approves via Approve & Execute): <<PROPOSE {"type":"github_commit_pr","title":"...","description":"...","branch":"short-slug","files":[{"path":"src/x.tsx","edits":[{"target":"exact existing code","replacement":"new code"}]}]}>> (or use "content":"FULL file" for new/small files). ALWAYS call github_read on the target file in this turn before proposing edits so your target snippet matches the latest file on GitHub.',
     );
   }
   if (scopes.includes('platform_ops')) {
