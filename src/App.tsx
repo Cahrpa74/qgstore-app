@@ -310,6 +310,9 @@ const escapeCsvCell = (val: unknown) => {
 const LeadFinder = () => {
   const [discoveryMode, setDiscoveryMode] = useState<'companies' | 'speakers'>('companies');
   const [eventContext, setEventContext] = useState('');
+  const [speakerNameInput, setSpeakerNameInput] = useState('');
+  const [speakerCompanyInput, setSpeakerCompanyInput] = useState('');
+  const [speakerDomainInput, setSpeakerDomainInput] = useState('');
   const [providers, setProviders] = useState<WaterfallProviderStatus | null>(null);
   const [bulkInput, setBulkInput] = useState('');
   const [roles, setRoles] = useState('CEO, Owner, Marketing Manager');
@@ -823,10 +826,20 @@ const LeadFinder = () => {
       setEmailError('');
     }
 
+    const buildSpeakerLine = (name: string, company: string, domain: string): string => {
+      const parts = [name.trim()];
+      if (company.trim() || domain.trim()) parts.push(company.trim());
+      if (domain.trim()) parts.push(domain.trim());
+      return parts.join(' | ');
+    };
+
+    const rawLines = bulkInput.split('\n').map(t => t.trim()).filter(Boolean);
+    if (discoveryMode === 'speakers' && speakerNameInput.trim()) {
+      rawLines.unshift(buildSpeakerLine(speakerNameInput, speakerCompanyInput, speakerDomainInput));
+    }
+
     const seen = new Set<string>();
-    const targets = bulkInput
-      .split('\n')
-      .map(t => t.trim())
+    const targets = rawLines
       .filter(t => {
         if (!t) return false;
         const key = t.toLowerCase();
@@ -1271,22 +1284,95 @@ const LeadFinder = () => {
               </div>
 
               {discoveryMode === 'speakers' && (
-                <div>
-                  <label className="text-[10px] text-slate-500 uppercase block mb-1.5 font-mono">Event / URL Context (Optional)</label>
-                  <input
-                    type="text"
-                    value={eventContext}
-                    onChange={(e) => setEventContext(e.target.value)}
-                    placeholder="e.g. CES 2027 or https://event.com/speakers"
-                    className="w-full input-dark text-xs font-mono"
-                  />
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-[10px] text-slate-400 uppercase block mb-1.5 font-mono">Event / URL Context (Optional)</label>
+                    <input
+                      type="text"
+                      value={eventContext}
+                      onChange={(e) => setEventContext(e.target.value)}
+                      placeholder="e.g. GreenBiz 27 or https://event.com/speakers"
+                      className="w-full input-dark text-xs font-mono"
+                    />
+                  </div>
+                  <div className="p-3 rounded-xl border border-cyan-500/20 bg-cyan-500/[0.04] space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[9px] font-mono font-bold uppercase tracking-widest text-cyan-300">
+                        Quick Add Speaker
+                      </span>
+                      <span className="text-[8px] font-mono text-slate-400">Separate Fields</span>
+                    </div>
+                    <div>
+                      <label htmlFor="speaker-name-input" className="text-[9px] text-slate-400 uppercase block mb-1 font-mono">
+                        Speaker Name
+                      </label>
+                      <input
+                        id="speaker-name-input"
+                        type="text"
+                        value={speakerNameInput}
+                        onChange={(e) => {
+                          setSpeakerNameInput(e.target.value);
+                          if (hasSubmitted && e.target.value.trim()) setTargetError('');
+                        }}
+                        placeholder="e.g. Anne Kelly"
+                        className="w-full input-dark text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="speaker-company-input" className="text-[9px] text-slate-400 uppercase block mb-1 font-mono">
+                        Company Name
+                      </label>
+                      <input
+                        id="speaker-company-input"
+                        type="text"
+                        value={speakerCompanyInput}
+                        onChange={(e) => setSpeakerCompanyInput(e.target.value)}
+                        placeholder="e.g. Ceres"
+                        className="w-full input-dark text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="speaker-domain-input" className="text-[9px] text-slate-400 uppercase block mb-1 font-mono">
+                        Company Domain or LinkedIn URL
+                      </label>
+                      <input
+                        id="speaker-domain-input"
+                        type="text"
+                        value={speakerDomainInput}
+                        onChange={(e) => setSpeakerDomainInput(e.target.value)}
+                        placeholder="e.g. ceres.org or linkedin.com/in/..."
+                        className="w-full input-dark text-xs font-mono"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={loading || !speakerNameInput.trim()}
+                      onClick={() => {
+                        const parts = [speakerNameInput.trim()];
+                        if (speakerCompanyInput.trim() || speakerDomainInput.trim()) parts.push(speakerCompanyInput.trim());
+                        if (speakerDomainInput.trim()) parts.push(speakerDomainInput.trim());
+                        const line = parts.join(' | ');
+                        const merged = Array.from(
+                          new Set([...bulkInput.split('\n').map(t => t.trim()).filter(Boolean), line])
+                        ).join('\n');
+                        setBulkInput(merged);
+                        setSpeakerNameInput('');
+                        setSpeakerCompanyInput('');
+                        setSpeakerDomainInput('');
+                        setTargetError('');
+                      }}
+                      className="w-full py-1.5 rounded-lg border border-cyan-400/35 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 text-[10px] font-mono font-bold uppercase tracking-wider disabled:opacity-40 transition-colors cursor-pointer"
+                    >
+                      + Add Speaker to Batch
+                    </button>
+                  </div>
                 </div>
               )}
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-[10px] text-slate-500 uppercase font-mono">
-                    {discoveryMode === 'speakers' ? 'Speakers (One per line)' : 'Targets (One per line)'}
+                  <label className="text-[10px] text-slate-400 uppercase font-mono">
+                    {discoveryMode === 'speakers' ? 'Batch Queue (Optional / Bulk)' : 'Targets (One per line)'}
                   </label>
                   <button
                     type="button"
@@ -1306,8 +1392,8 @@ const LeadFinder = () => {
                     className="hidden"
                   />
                 </div>
-                <textarea 
-                  rows={5}
+                <textarea
+                  rows={discoveryMode === 'speakers' ? 3 : 5}
                   value={bulkInput}
                   onChange={e => {
                     setBulkInput(e.target.value);
