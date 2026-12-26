@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, FormEvent } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
-import { Search, ShieldCheck, Globe, Mail, Link2, Activity, Upload, Download, FileSpreadsheet, AlertTriangle, X, Square, Phone, MapPin, ExternalLink, RotateCcw, Briefcase, CheckCircle2, Menu, LockKeyhole, LogOut, RefreshCw, Mic } from 'lucide-react';
+import { Search, ShieldCheck, Globe, Mail, Link2, Activity, Upload, Download, FileSpreadsheet, AlertTriangle, X, Square, Phone, MapPin, ExternalLink, RotateCcw, Briefcase, CheckCircle2, Menu, LockKeyhole, LogOut, RefreshCw, Mic, Monitor } from 'lucide-react';
 import { cn } from './lib/utils';
 import { ApiTierMode, LeadGenResult, Lead, SpeakerInput, WaterfallProviderStatus } from './types';
 import { leadGenService, TargetInput } from './lib/gemini';
@@ -2204,6 +2204,76 @@ export default function App() {
   const [officeLoginBusy, setOfficeLoginBusy] = useState(false);
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [screenSharingAdmin, setScreenSharingAdmin] = useState(false);
+  const adminShareStreamRef = useRef<MediaStream | null>(null);
+  const adminShareTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopAdminScreenShare = async () => {
+    if (adminShareTimerRef.current) {
+      clearInterval(adminShareTimerRef.current);
+      adminShareTimerRef.current = null;
+    }
+    adminShareStreamRef.current?.getTracks().forEach((t) => t.stop());
+    adminShareStreamRef.current = null;
+    setScreenSharingAdmin(false);
+    try {
+      await fetch('/api/office/screen-share/stop', { method: 'POST', credentials: 'include' });
+    } catch {
+      // Ignore cleanup network errors
+    }
+  };
+
+  const toggleAdminScreenShare = async () => {
+    if (screenSharingAdmin) {
+      await stopAdminScreenShare();
+      return;
+    }
+    if (!navigator.mediaDevices?.getDisplayMedia) return;
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      adminShareStreamRef.current = stream;
+      const track = stream.getVideoTracks()[0];
+      track?.addEventListener('ended', () => { void stopAdminScreenShare(); });
+
+      const video = document.createElement('video');
+      video.srcObject = stream;
+      video.muted = true;
+      await video.play();
+
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const sendFrame = () => {
+        if (!ctx || !video.videoWidth || !video.videoHeight) return;
+        const scale = Math.min(1, 960 / video.videoWidth);
+        canvas.width = Math.round(video.videoWidth * scale);
+        canvas.height = Math.round(video.videoHeight * scale);
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.52);
+        void fetch('/api/office/screen-share/frame', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            dataUrl,
+            name: officeUserName || officeRole || 'Team Member',
+            email: officeUserEmail || '',
+            section: activeSection,
+          }),
+        }).catch(() => undefined);
+      };
+
+      setScreenSharingAdmin(true);
+      sendFrame();
+      adminShareTimerRef.current = setInterval(sendFrame, 2000);
+    } catch {
+      setScreenSharingAdmin(false);
+    }
+  };
+
+  useEffect(() => () => {
+    if (adminShareTimerRef.current) clearInterval(adminShareTimerRef.current);
+    adminShareStreamRef.current?.getTracks().forEach((t) => t.stop());
+  }, []);
 
   const subdomainSection = useMemo(() => getSubdomainSection(), []);
   const pathSection = useMemo(() => getPathSection(), []);
@@ -2239,6 +2309,25 @@ export default function App() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!officeAuthed) return;
+    const pingPresence = () => {
+      void fetch('/api/office/presence', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          section: activeSection,
+          name: officeUserName || (officeRole === 'super_admin' ? 'Super Admin' : 'Team Member'),
+          email: officeUserEmail || '',
+        }),
+      }).catch(() => undefined);
+    };
+    pingPresence();
+    const timer = setInterval(pingPresence, 20_000);
+    return () => clearInterval(timer);
+  }, [officeAuthed, activeSection, officeUserName, officeUserEmail, officeRole]);
 
   const effectiveAllowedSections = useMemo<SectionId[]>(() => {
     if (officeRole === 'super_admin') return SECTION_IDS;
@@ -2464,6 +2553,20 @@ export default function App() {
                   <span className="text-[10px] text-slate-400 font-mono uppercase tracking-wider opacity-80">· {officeUserEmail || officeUserName}</span>
                 )}
               </div>
+              <button
+                type="button"
+                onClick={() => void toggleAdminScreenShare()}
+                title={screenSharingAdmin ? 'Stop sharing your screen with Super Admin support' : 'Share your screen with Super Admin for live support (consent-based)'}
+                className={cn(
+                  'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-[11px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer',
+                  screenSharingAdmin
+                    ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-300 animate-pulse'
+                    : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-gold-400/40 hover:text-gold-300',
+                )}
+              >
+                <Monitor className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">{screenSharingAdmin ? 'Sharing · Stop' : 'Share Screen'}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => void handleOfficeLogout()}

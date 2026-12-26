@@ -5216,6 +5216,125 @@ async function startServer() {
       note: "Sessions issued before this time for the user are invalidated; the user must sign in again."
     });
   });
+  const TEAM_PRESENCE = /* @__PURE__ */ new Map();
+  const TEAM_ACTIVITY_LOG = [];
+  const SHARED_SCREENS = /* @__PURE__ */ new Map();
+  const SHARED_SCREEN_TTL_MS = 2e4;
+  const MAX_SHARED_FRAME_LEN = 75e4;
+  function pruneSharedScreens() {
+    const now = Date.now();
+    for (const [uid, entry] of SHARED_SCREENS) {
+      if (now - entry.updatedAt > SHARED_SCREEN_TTL_MS) {
+        SHARED_SCREENS.delete(uid);
+      }
+    }
+  }
+  function recordTeamActivity(user, section, action) {
+    TEAM_ACTIVITY_LOG.unshift({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      userId: user.userId,
+      name: user.name,
+      email: user.email,
+      section,
+      action: action.slice(0, 180),
+      timestamp: (/* @__PURE__ */ new Date()).toISOString()
+    });
+    if (TEAM_ACTIVITY_LOG.length > 100) TEAM_ACTIVITY_LOG.length = 100;
+  }
+  app.post("/api/office/presence", requireOfficeAccess, (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const session = parseOfficeSession(req.headers.cookie);
+    if (!session) return res.status(401).json({ error: "Unauthorized." });
+    const userId = session.userId ?? "root";
+    const name = typeof req.body?.name === "string" && req.body.name.trim() ? req.body.name.trim().slice(0, 80) : session.role === "super_admin" ? "Super Admin" : "Team Member";
+    const email = typeof req.body?.email === "string" && req.body.email.trim() ? req.body.email.trim().slice(0, 120) : TEAM_PRESENCE.get(userId)?.email || "";
+    const activeSection = typeof req.body?.section === "string" && req.body.section.trim() ? req.body.section.trim().slice(0, 40) : "digitaloffice";
+    const action = typeof req.body?.action === "string" ? req.body.action.trim().slice(0, 180) : "";
+    const prev = TEAM_PRESENCE.get(userId);
+    const entry = {
+      userId,
+      email,
+      name,
+      role: session.role,
+      activeSection,
+      lastAction: action || prev?.lastAction || `Viewing ${activeSection}`,
+      lastSeenAt: Date.now()
+    };
+    TEAM_PRESENCE.set(userId, entry);
+    if (action || prev && prev.activeSection !== activeSection || !prev) {
+      recordTeamActivity({ userId, name, email }, activeSection, action || `Opened ${activeSection}`);
+    }
+    return res.json({ ok: true });
+  });
+  app.post("/api/office/screen-share/frame", requireOfficeAccess, (req, res) => {
+    res.set("Cache-Control", "no-store");
+    pruneSharedScreens();
+    const session = parseOfficeSession(req.headers.cookie);
+    if (!session) return res.status(401).json({ error: "Unauthorized." });
+    const userId = session.userId ?? "root";
+    const dataUrl = typeof req.body?.dataUrl === "string" ? req.body.dataUrl : "";
+    if (!dataUrl.startsWith("data:image/jpeg;base64,") || dataUrl.length > MAX_SHARED_FRAME_LEN) {
+      return res.status(400).json({ error: "Invalid or oversized screen frame." });
+    }
+    const prev = TEAM_PRESENCE.get(userId);
+    const name = prev?.name || (typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 80) : "Team Member");
+    const email = prev?.email || (typeof req.body?.email === "string" ? req.body.email.trim().slice(0, 120) : "");
+    const activeSection = prev?.activeSection || (typeof req.body?.section === "string" ? req.body.section.trim().slice(0, 40) : "digitaloffice");
+    const wasSharing = SHARED_SCREENS.has(userId);
+    SHARED_SCREENS.set(userId, { userId, name, email, activeSection, dataUrl, updatedAt: Date.now() });
+    if (!wasSharing) {
+      recordTeamActivity({ userId, name, email }, activeSection, "Started consent-based screen sharing");
+    }
+    return res.json({ ok: true });
+  });
+  app.post("/api/office/screen-share/stop", requireOfficeAccess, (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const session = parseOfficeSession(req.headers.cookie);
+    if (!session) return res.status(401).json({ error: "Unauthorized." });
+    const userId = session.userId ?? "root";
+    const existing = SHARED_SCREENS.get(userId);
+    if (existing) {
+      SHARED_SCREENS.delete(userId);
+      recordTeamActivity({ userId, name: existing.name, email: existing.email }, existing.activeSection, "Stopped screen sharing");
+    }
+    return res.json({ ok: true });
+  });
+  app.get("/api/admin/team-activity", requireOfficeAccess, (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!requireSuperAdmin(req, res)) return;
+    pruneSharedScreens();
+    const now = Date.now();
+    const users = Array.from(TEAM_PRESENCE.values()).map((u) => ({
+      userId: u.userId,
+      email: u.email,
+      name: u.name,
+      role: u.role,
+      activeSection: u.activeSection,
+      lastAction: u.lastAction,
+      lastSeenAt: new Date(u.lastSeenAt).toISOString(),
+      online: now - u.lastSeenAt < 45e3,
+      isSharingScreen: SHARED_SCREENS.has(u.userId)
+    })).sort((a, b) => Number(b.online) - Number(a.online) || Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt));
+    return res.json({
+      users,
+      log: TEAM_ACTIVITY_LOG.slice(0, 40)
+    });
+  });
+  app.get("/api/admin/screen-share/:userId", requireOfficeAccess, (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!requireSuperAdmin(req, res)) return;
+    pruneSharedScreens();
+    const entry = SHARED_SCREENS.get(req.params.userId);
+    if (!entry) return res.status(404).json({ error: "User is not currently sharing their screen." });
+    return res.json({
+      userId: entry.userId,
+      name: entry.name,
+      email: entry.email,
+      activeSection: entry.activeSection,
+      dataUrl: entry.dataUrl,
+      updatedAt: new Date(entry.updatedAt).toISOString()
+    });
+  });
   function buildSecuritySnapshot(req) {
     const session = parseOfficeSession(req.headers.cookie);
     const configured = isOfficeAuthConfigured();

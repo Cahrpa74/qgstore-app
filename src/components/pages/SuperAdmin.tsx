@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Shield, Users, Plus, Edit, Trash2, LogOut } from 'lucide-react';
+import { Shield, Users, Plus, Edit, Trash2, LogOut, Monitor, RefreshCw, Activity, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
 interface AdminUser {
@@ -177,6 +177,229 @@ function AgentToolPermissionsPanel() {
     </div>
   );
 }
+interface TeamPresenceUser {
+  userId: string;
+  email: string;
+  name: string;
+  role: string;
+  activeSection: string;
+  lastAction: string;
+  lastSeenAt: string;
+  online: boolean;
+  isSharingScreen: boolean;
+}
+
+interface TeamActivityItem {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  section: string;
+  action: string;
+  timestamp: string;
+}
+
+function LiveTeamActivityPanel() {
+  const [presenceUsers, setPresenceUsers] = useState<TeamPresenceUser[]>([]);
+  const [log, setLog] = useState<TeamActivityItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [viewingUser, setViewingUser] = useState<{ userId: string; name: string } | null>(null);
+  const [frameUrl, setFrameUrl] = useState<string>('');
+  const [frameUpdated, setFrameUpdated] = useState<string>('');
+  const [frameError, setFrameError] = useState<string>('');
+
+  const loadActivity = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/admin/team-activity', { credentials: 'same-origin', cache: 'no-store' });
+      if (!res.ok) return;
+      const body = await res.json();
+      setPresenceUsers(Array.isArray(body.users) ? body.users : []);
+      setLog(Array.isArray(body.log) ? body.log : []);
+    } catch {
+      // Ignore transient poll errors
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadActivity();
+    const timer = setInterval(() => { void loadActivity(); }, 8000);
+    return () => clearInterval(timer);
+  }, [loadActivity]);
+
+  useEffect(() => {
+    if (!viewingUser) {
+      setFrameUrl('');
+      setFrameError('');
+      return;
+    }
+    let active = true;
+    const pollFrame = async () => {
+      try {
+        const res = await fetch(`/api/admin/screen-share/${encodeURIComponent(viewingUser.userId)}`, {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        if (!res.ok) {
+          if (active) setFrameError('Screen sharing stopped or expired.');
+          return;
+        }
+        const data = await res.json();
+        if (active) {
+          setFrameUrl(String(data.dataUrl || ''));
+          setFrameUpdated(String(data.updatedAt || ''));
+          setFrameError('');
+        }
+      } catch {
+        if (active) setFrameError('Unable to fetch screen frame.');
+      }
+    };
+    void pollFrame();
+    const timer = setInterval(() => { void pollFrame(); }, 1800);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [viewingUser]);
+
+  const relativeTime = (iso: string) => {
+    const diff = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000));
+    if (diff < 10) return 'just now';
+    if (diff < 60) return `${diff}s ago`;
+    const mins = Math.floor(diff / 60);
+    if (mins < 60) return `${mins}m ago`;
+    return `${Math.floor(mins / 60)}h ago`;
+  };
+
+  return (
+    <div className="glass-panel p-4 space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-white flex items-center gap-2">
+            <Activity className="w-3.5 h-3.5 text-emerald-400" />
+            Live Team Activity &amp; Consent-Based Support
+          </h3>
+          <p className="text-[9px] text-slate-400 font-mono mt-1">
+            Tracks online workspace status and in-app actions. Screen viewing is strictly consent-based: users must click &quot;Share Screen&quot; in the top bar.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void loadActivity()}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 text-[10px] font-mono text-slate-200 hover:border-gold-400/40 cursor-pointer"
+        >
+          <RefreshCw className={cn('w-3 h-3', loading && 'animate-spin')} /> Refresh
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="rounded-xl border border-white/10 bg-black/30 p-3 space-y-2">
+          <div className="text-[9px] font-mono uppercase tracking-widest text-slate-400">
+            Active Sessions ({presenceUsers.filter((u) => u.online).length} online)
+          </div>
+          {presenceUsers.length === 0 ? (
+            <p className="text-[10px] text-slate-500 font-mono italic py-3">No active session pings yet.</p>
+          ) : (
+            <div className="space-y-2 max-h-56 overflow-y-auto custom-scrollbar pr-1">
+              {presenceUsers.map((u) => (
+                <div key={u.userId} className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-white/[0.03] border border-white/5">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className={cn('w-2 h-2 rounded-full shrink-0', u.online ? 'bg-emerald-400' : 'bg-slate-600')} />
+                      <span className="text-[11px] font-mono font-bold text-white truncate">{u.name}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[8px] font-mono uppercase text-gold-300">
+                        {u.activeSection}
+                      </span>
+                    </div>
+                    <div className="text-[9px] text-slate-400 font-mono mt-0.5 truncate">
+                      {u.lastAction} · {relativeTime(u.lastSeenAt)}
+                    </div>
+                  </div>
+                  {u.isSharingScreen && (
+                    <button
+                      type="button"
+                      onClick={() => setViewingUser({ userId: u.userId, name: u.name })}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[9px] font-mono font-bold uppercase shrink-0 hover:bg-emerald-500/30 cursor-pointer"
+                    >
+                      <Monitor className="w-3 h-3" /> View Screen
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-xl border border-white/10 bg-black/30 p-3 space-y-2">
+          <div className="text-[9px] font-mono uppercase tracking-widest text-slate-400">
+            Recent Audit Log ({log.length})
+          </div>
+          {log.length === 0 ? (
+            <p className="text-[10px] text-slate-500 font-mono italic py-3">No recent activity recorded yet.</p>
+          ) : (
+            <div className="space-y-1.5 max-h-56 overflow-y-auto custom-scrollbar pr-1">
+              {log.slice(0, 20).map((item) => (
+                <div key={item.id} className="flex items-start justify-between gap-2 text-[10px] font-mono py-1.5 border-b border-white/5 last:border-0">
+                  <div className="min-w-0">
+                    <span className="text-gold-300 font-semibold">{item.name}</span>{' '}
+                    <span className="text-slate-300">{item.action}</span>
+                  </div>
+                  <span className="text-[9px] text-slate-500 shrink-0">{relativeTime(item.timestamp)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {viewingUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+          onClick={() => setViewingUser(null)}
+        >
+          <div
+            className="w-full max-w-4xl rounded-2xl border border-emerald-400/30 bg-[#0f0c05] p-4 space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                <h4 className="text-sm font-mono font-bold text-white">
+                  {viewingUser.name} — Live Shared Screen (Consent-Based)
+                </h4>
+                {frameUpdated && (
+                  <span className="text-[9px] font-mono text-slate-400">Updated {relativeTime(frameUpdated)}</span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingUser(null)}
+                className="p-1.5 rounded-lg border border-white/10 text-slate-300 hover:text-white hover:bg-white/10"
+                aria-label="Close live screen view"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {frameError ? (
+              <div className="py-16 text-center text-xs font-mono text-amber-300">{frameError}</div>
+            ) : frameUrl ? (
+              <img
+                src={frameUrl}
+                alt={`Shared screen from ${viewingUser.name}`}
+                className="w-full max-h-[70vh] object-contain rounded-xl border border-white/10 bg-black"
+              />
+            ) : (
+              <div className="py-16 text-center text-xs font-mono text-slate-400">Waiting for live frame…</div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function SuperAdmin(_props: { role?: string | null; allowedSections?: string[] }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(false);
@@ -672,6 +895,8 @@ export default function SuperAdmin(_props: { role?: string | null; allowedSectio
           </div>
         </div>
       </div>
+
+      <LiveTeamActivityPanel />
 
       <AgentToolPermissionsPanel />
     </div>
