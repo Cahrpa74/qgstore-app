@@ -143,6 +143,7 @@ var QuickEnrichClient = class {
           method: options.method || "GET",
           headers: {
             Authorization: `Bearer ${apiKey}`,
+            Accept: "application/json",
             "Content-Type": "application/json"
           },
           ...options.method === "POST" && options.body !== void 0 ? { body: JSON.stringify(options.body) } : {},
@@ -170,16 +171,26 @@ var QuickEnrichClient = class {
     throw lastError || new Error("QuickEnrich request failed");
   }
   async searchPerson(options) {
+    const cleanLinkedin = (options.linkedin_url || "").trim();
+    const rawCompanyUrl = (options.company_url || options.domain || "").trim();
+    const normalizedCompanyUrl = rawCompanyUrl ? /^https?:\/\//i.test(rawCompanyUrl) ? rawCompanyUrl : `https://${rawCompanyUrl.replace(/^\/+/, "")}` : "";
+    const firstName = (options.first_name || "").trim();
+    const lastName = (options.last_name || "").trim();
+    let query;
+    if (cleanLinkedin && /^https?:\/\/(www\.)?linkedin\.com\/in\//i.test(cleanLinkedin)) {
+      query = { linkedin_url: cleanLinkedin };
+    } else if (normalizedCompanyUrl && firstName && lastName) {
+      query = {
+        company_url: normalizedCompanyUrl,
+        first_name: firstName,
+        last_name: lastName
+      };
+    } else {
+      throw new Error("QuickEnrich requires either linkedin_url OR (company_url, first_name, last_name).");
+    }
     return this.api("/api/employees/search", {
       method: "GET",
-      query: {
-        first_name: options.first_name,
-        last_name: options.last_name,
-        company: options.company,
-        domain: options.domain,
-        location: options.location,
-        linkedin_url: options.linkedin_url
-      }
+      query
     });
   }
   async bulkFindVerify(emails, options = { include_risky: false }) {
@@ -347,40 +358,49 @@ async function enrichWithSnov(params) {
   return contacts;
 }
 async function enrichWithQuickEnrich(params) {
-  if (!getQuickEnrichKey() || !params.fullName) return [];
+  if (!getQuickEnrichKey() || !params.fullName && !params.linkedinUrl) return [];
+  const hasLinkedin = Boolean(params.linkedinUrl && /^https?:\/\/(www\.)?linkedin\.com\/in\//i.test(params.linkedinUrl.trim()));
+  const cleanDomain = (params.domain || "").trim();
+  const parts = (params.fullName || "").trim().split(/\s+/).filter(Boolean);
+  if (!hasLinkedin && !(cleanDomain && parts.length >= 2)) {
+    return [];
+  }
   const cacheKey = getQuickEnrichCacheKey(params);
   const cached = quickEnrichCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.contacts;
   }
-  const parts = params.fullName.trim().split(/\s+/);
   try {
-    const data = await quickEnrich.searchPerson({
+    const rawResp = await quickEnrich.searchPerson({
       first_name: parts[0] || "",
       last_name: parts.slice(1).join(" ") || "",
-      company: params.company,
-      domain: params.domain,
-      linkedin_url: params.linkedinUrl
+      domain: cleanDomain || void 0,
+      linkedin_url: hasLinkedin ? params.linkedinUrl : void 0
     });
-    const email = typeof data?.email === "string" ? data.email.trim().toLowerCase() : "";
+    const record = rawResp?.data && typeof rawResp.data === "object" ? rawResp.data : rawResp;
+    const email = typeof record?.email === "string" ? record.email.trim().toLowerCase() : "";
     if (!email || !email.includes("@")) {
       quickEnrichCache.set(cacheKey, { expiresAt: Date.now() + QUICKENRICH_CACHE_TTL_MS, contacts: [] });
       return [];
     }
-    const status = String(data?.status || data?.verification_status || "").toLowerCase();
+    const status = String(record?.status || record?.verification_status || "").toLowerCase();
+    const hasVerificationDate = Boolean(record?.email_verification_date);
+    const resolvedLinkedin = typeof record?.employee_linkedin === "string" ? record.employee_linkedin : typeof record?.linkedin_url === "string" ? record.linkedin_url : params.linkedinUrl;
+    const fullNameResolved = [record?.first_name, record?.last_name].filter(Boolean).join(" ").trim() || (params.fullName || "").trim();
+    const resolvedDomain = typeof record?.email_domain === "string" ? record.email_domain : cleanDomain;
     const contacts = [{
-      name: params.fullName.trim(),
-      role: typeof data?.title === "string" ? data.title : "",
+      name: fullNameResolved,
+      role: typeof record?.title === "string" ? record.title : "",
       email,
-      linkedinUrl: typeof data?.linkedin_url === "string" ? data.linkedin_url : params.linkedinUrl,
-      sourceUrl: typeof data?.linkedin_url === "string" ? data.linkedin_url : params.domain ? `https://${params.domain}` : void 0,
+      linkedinUrl: resolvedLinkedin,
+      sourceUrl: resolvedLinkedin || (typeof record?.company_url === "string" ? record.company_url : resolvedDomain ? `https://${resolvedDomain}` : void 0),
       source: "QuickEnrich",
-      verifiedStatus: status === "verified_valid" || status === "valid" ? "verified_valid" : status === "invalid" ? "invalid" : status.includes("risky") || status.includes("catch") ? "verified_risky" : "unknown"
+      verifiedStatus: status === "verified_valid" || status === "valid" || hasVerificationDate ? "verified_valid" : status === "invalid" ? "invalid" : status.includes("risky") || status.includes("catch") ? "verified_risky" : "unknown"
     }];
     quickEnrichCache.set(cacheKey, { expiresAt: Date.now() + QUICKENRICH_CACHE_TTL_MS, contacts });
     return contacts;
   } catch (err) {
-    console.warn(`[QuickEnrich] Lookup failed for ${params.fullName} (${params.domain || params.company || "no domain"}):`, err instanceof Error ? err.message : String(err));
+    console.warn(`[QuickEnrich] Lookup failed for ${params.fullName || params.linkedinUrl} (${cleanDomain || params.company || "no domain"}):`, err instanceof Error ? err.message : String(err));
     return [];
   }
 }
