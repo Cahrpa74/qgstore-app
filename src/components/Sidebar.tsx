@@ -44,11 +44,11 @@ const SECTIONS: SectionItem[] = [
     subdomain: 'office',
     group: 'workspace',
     icon: LayoutDashboard,
-    iconColor: 'text-amber-400',
-    activeBg: 'bg-amber-500/15',
-    activeBorder: 'border-amber-400/40',
-    activeBar: 'bg-amber-400',
-    dotColor: 'bg-amber-400 shadow-[0_0_8px_#fbbf24]',
+    iconColor: 'text-section-office',
+    activeBg: 'bg-section-office/15',
+    activeBorder: 'border-section-office/40',
+    activeBar: 'bg-section-office',
+    dotColor: 'bg-section-office shadow-[0_0_8px_var(--color-section-office)]',
   },
   {
     id: 'leadgen',
@@ -57,11 +57,11 @@ const SECTIONS: SectionItem[] = [
     subdomain: 'radar',
     group: 'workspace',
     icon: Radar,
-    iconColor: 'text-cyan-400',
-    activeBg: 'bg-cyan-500/15',
-    activeBorder: 'border-cyan-400/40',
-    activeBar: 'bg-cyan-400',
-    dotColor: 'bg-cyan-400 shadow-[0_0_8px_#22d3ee]',
+    iconColor: 'text-section-radar',
+    activeBg: 'bg-section-radar/15',
+    activeBorder: 'border-section-radar/40',
+    activeBar: 'bg-section-radar',
+    dotColor: 'bg-section-radar shadow-[0_0_8px_var(--color-section-radar)]',
   },
   {
     id: 'showops',
@@ -70,11 +70,11 @@ const SECTIONS: SectionItem[] = [
     subdomain: 'ops',
     group: 'operations',
     icon: Briefcase,
-    iconColor: 'text-emerald-400',
-    activeBg: 'bg-emerald-500/15',
-    activeBorder: 'border-emerald-400/40',
-    activeBar: 'bg-emerald-400',
-    dotColor: 'bg-emerald-400 shadow-[0_0_8px_#34d399]',
+    iconColor: 'text-section-ops',
+    activeBg: 'bg-section-ops/15',
+    activeBorder: 'border-section-ops/40',
+    activeBar: 'bg-section-ops',
+    dotColor: 'bg-section-ops shadow-[0_0_8px_var(--color-section-ops)]',
   },
   {
     id: 'pricing',
@@ -83,11 +83,11 @@ const SECTIONS: SectionItem[] = [
     subdomain: 'pricing',
     group: 'operations',
     icon: DollarSign,
-    iconColor: 'text-violet-400',
-    activeBg: 'bg-violet-500/15',
-    activeBorder: 'border-violet-400/40',
-    activeBar: 'bg-violet-400',
-    dotColor: 'bg-violet-400 shadow-[0_0_8px_#a78bfa]',
+    iconColor: 'text-section-pricing',
+    activeBg: 'bg-section-pricing/15',
+    activeBorder: 'border-section-pricing/40',
+    activeBar: 'bg-section-pricing',
+    dotColor: 'bg-section-pricing shadow-[0_0_8px_var(--color-section-pricing)]',
   },
   {
     id: 'agents',
@@ -96,11 +96,11 @@ const SECTIONS: SectionItem[] = [
     subdomain: 'agents',
     group: 'control',
     icon: Users,
-    iconColor: 'text-sky-400',
-    activeBg: 'bg-sky-500/15',
-    activeBorder: 'border-sky-400/40',
-    activeBar: 'bg-sky-400',
-    dotColor: 'bg-sky-400 shadow-[0_0_8px_#38bdf8]',
+    iconColor: 'text-section-agents',
+    activeBg: 'bg-section-agents/15',
+    activeBorder: 'border-section-agents/40',
+    activeBar: 'bg-section-agents',
+    dotColor: 'bg-section-agents shadow-[0_0_8px_var(--color-section-agents)]',
   },
   {
     id: 'superadmin',
@@ -109,18 +109,18 @@ const SECTIONS: SectionItem[] = [
     subdomain: 'admin',
     group: 'control',
     icon: Shield,
-    iconColor: 'text-rose-400',
-    activeBg: 'bg-rose-500/15',
-    activeBorder: 'border-rose-400/40',
-    activeBar: 'bg-rose-400',
-    dotColor: 'bg-rose-400 shadow-[0_0_8px_#fb7185]',
+    iconColor: 'text-section-admin',
+    activeBg: 'bg-section-admin/15',
+    activeBorder: 'border-section-admin/40',
+    activeBar: 'bg-section-admin',
+    dotColor: 'bg-section-admin shadow-[0_0_8px_var(--color-section-admin)]',
   },
 ];
 
 const GROUPS: Array<{ id: SectionItem['group']; label: string; accent: string }> = [
-  { id: 'workspace', label: 'Workspace', accent: 'text-amber-400/90' },
-  { id: 'operations', label: 'Operations', accent: 'text-emerald-400/90' },
-  { id: 'control', label: 'AI & Control', accent: 'text-sky-400/90' },
+  { id: 'workspace', label: 'Workspace', accent: 'text-section-office/90' },
+  { id: 'operations', label: 'Operations', accent: 'text-section-ops/90' },
+  { id: 'control', label: 'AI & Control', accent: 'text-section-agents/90' },
 ];
 
 interface SidebarProps {
@@ -212,7 +212,7 @@ export default function Sidebar({
     <MotionConfig reducedMotion="user">
       {open && (
         <div
-          className="fixed inset-0 top-20 z-30 bg-black/60 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 top-20 z-30 bg-surface/70 backdrop-blur-sm lg:hidden"
           onClick={onToggle}
           aria-hidden="true"
         />
@@ -221,23 +221,23 @@ export default function Sidebar({
       <aside
         aria-label="Workspace navigation"
         className={cn(
-          'fixed top-20 bottom-12 left-0 z-40 w-72 flex flex-col border-r border-slate-400/15 bg-[#09101f]/95 backdrop-blur-2xl shadow-[12px_0_40px_rgba(2,6,23,0.72)] transition-transform duration-300 ease-out',
+          'fixed top-20 bottom-12 left-0 z-40 w-72 flex flex-col border-r border-border-strong bg-surface-elev/95 backdrop-blur-2xl shadow-[12px_0_40px_color-mix(in_srgb,var(--color-surface)_78%,transparent)] transition-transform duration-300 ease-out',
           open ? 'translate-x-0' : '-translate-x-full pointer-events-none',
         )}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-400/15 bg-gradient-to-r from-teal-500/10 via-amber-500/5 to-transparent">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border-strong bg-gradient-to-r from-brand-teal/10 via-brand-gold/5 to-transparent">
           <div className="flex flex-col">
             <span className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-gold-400">
               Navigation Deck
             </span>
-            <span className="text-[10px] text-slate-400 font-mono">
+            <span className="text-[10px] text-ink-secondary font-mono">
               <AnimatedNumber value={visibleSections.length} /> Active Modules
             </span>
           </div>
           <button
             type="button"
             onClick={onToggle}
-            className="p-1.5 rounded-lg border border-white/10 bg-white/5 text-slate-300 hover:text-white hover:border-gold-400/40 hover:bg-gold-500/10 transition-colors"
+            className="p-1.5 rounded-lg border border-border bg-surface-elev-2/60 text-ink-secondary hover:text-ink hover:border-border-hover hover:bg-gold-400/10 transition-colors"
             title="Hide sidebar"
             aria-label="Hide sidebar"
           >
@@ -249,13 +249,13 @@ export default function Sidebar({
           {groupedSections.map((group, groupIndex) => (
             <div key={group.id}>
               {groupIndex > 0 && (
-                <div className="my-3 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent" />
+                <div className="my-3 h-px bg-gradient-to-r from-transparent via-border-strong to-transparent" />
               )}
               <div className="px-3 mb-2 flex items-center justify-between">
                 <span className={cn('text-[10px] font-mono font-bold uppercase tracking-[0.2em]', group.accent)}>
                   {group.label}
                 </span>
-                <span className="h-px flex-1 ml-3 bg-white/10" />
+                <span className="h-px flex-1 ml-3 bg-border" />
               </div>
               <motion.div
                 className="space-y-1.5"
@@ -278,8 +278,8 @@ export default function Sidebar({
                       className={cn(
                         'group relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left border transition-all duration-200',
                         isActive
-                          ? cn(section.activeBorder, 'text-white shadow-lg')
-                          : 'bg-white/[0.02] border-transparent text-slate-300 hover:bg-white/[0.06] hover:border-white/10 hover:text-white',
+                          ? cn(section.activeBorder, 'text-ink shadow-lg')
+                          : 'bg-surface-elev-2/25 border-transparent text-ink-secondary hover:bg-surface-elev-2/70 hover:border-border hover:text-ink',
                       )}
                     >
                       {isActive && (
@@ -293,8 +293,8 @@ export default function Sidebar({
                         className={cn(
                           'relative w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition-colors',
                           isActive
-                            ? 'bg-black/50 border-white/15'
-                            : 'bg-black/30 border-white/5 group-hover:border-white/15',
+                            ? 'bg-surface/60 border-border-strong'
+                            : 'bg-surface/40 border-border group-hover:border-border-strong',
                         )}
                       >
                         <Icon className={cn('w-4 h-4', section.iconColor)} />
@@ -303,7 +303,7 @@ export default function Sidebar({
                         <div className="text-[11px] font-mono font-bold uppercase tracking-wide truncate">
                           {section.label}
                         </div>
-                        <div className="text-[10px] text-slate-400 truncate">{section.subtitle}</div>
+                        <div className="text-[10px] text-ink-muted truncate">{section.subtitle}</div>
                       </div>
                       <span
                         role="link"
@@ -321,7 +321,7 @@ export default function Sidebar({
                             openSectionInNewTab(section);
                           }
                         }}
-                        className="relative p-1 rounded-md text-slate-500 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-gold-300 hover:bg-white/10 transition-all shrink-0"
+                        className="relative p-1 rounded-md text-ink-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-gold-300 hover:bg-surface-elev-3/70 transition-all shrink-0"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                       </span>
@@ -341,16 +341,16 @@ export default function Sidebar({
           ))}
 
           {role !== 'super_admin' && visibleSections.length === 0 && (
-            <div className="mx-2 p-4 rounded-xl border border-rose-500/20 bg-rose-500/5 text-[11px] text-rose-300 font-mono">
+            <div className="mx-2 p-4 rounded-xl border border-danger/25 bg-danger/10 text-[11px] text-danger font-mono">
               No sections assigned to this account. Contact your Super Admin.
             </div>
           )}
         </nav>
 
         {role === 'super_admin' && (
-          <div className="px-4 py-3 border-t border-white/10 bg-black/40">
+          <div className="px-4 py-3 border-t border-border bg-surface/50">
             <div className="flex items-center justify-between gap-2 mb-1">
-              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-ink-secondary">
                 Show Operations
               </span>
               <button
@@ -359,20 +359,20 @@ export default function Sidebar({
                 className={cn(
                   'inline-flex items-center gap-1.5 px-2 py-1 rounded border text-[10px] font-mono uppercase transition-colors',
                   showOpsVisible
-                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                    : 'bg-white/5 border-white/10 text-slate-500',
+                    ? 'bg-success/10 border-success/30 text-success'
+                    : 'bg-surface-elev-2/50 border-border text-ink-muted',
                 )}
               >
-                <span className={cn('w-1.5 h-1.5 rounded-full', showOpsVisible ? 'bg-emerald-400' : 'bg-slate-600')} />
+                <span className={cn('w-1.5 h-1.5 rounded-full', showOpsVisible ? 'bg-success' : 'bg-ink-muted')} />
                 {showOpsVisible ? 'SHOW' : 'HIDE'}
               </button>
             </div>
-            <span className="text-[9px] text-slate-500 font-mono uppercase tracking-tighter ml-1">
+            <span className="text-[9px] text-ink-muted font-mono uppercase tracking-tighter ml-1">
               Toggle ops.qgstore.shop module visibility
             </span>
           </div>
         )}
-        <div className="px-4 py-3 border-t border-white/10 bg-black/40 flex items-center justify-between text-[10px] font-mono text-slate-400">
+        <div className="px-4 py-3 border-t border-border bg-surface/50 flex items-center justify-between text-[10px] font-mono text-ink-secondary">
           <span className="uppercase tracking-wider">Scope</span>
           <span className="text-gold-400 font-bold">
             {isProduction ? `${currentSubdomain}.qgstore.shop` : 'qgstore.shop'}

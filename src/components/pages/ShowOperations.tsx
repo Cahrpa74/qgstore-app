@@ -40,10 +40,10 @@ function deriveStage(show: Record<string, unknown>): string {
 }
 
 function stageColor(stage: string): string {
-  if (stage.startsWith('Locator')) return 'border-sky-500/30 text-sky-400 bg-sky-500/10';
-  if (stage.startsWith('Pricing')) return 'border-gold-500/30 text-gold-400 bg-gold-500/10';
-  if (stage.startsWith('Sales')) return 'border-blue-500/30 text-blue-400 bg-blue-500/10';
-  return 'border-emerald-500/30 text-emerald-400 bg-emerald-500/10';
+  if (stage.startsWith('Locator')) return 'border-section-radar/30 text-section-radar bg-section-radar/10';
+  if (stage.startsWith('Pricing')) return 'border-section-pricing/30 text-section-pricing bg-section-pricing/10';
+  if (stage.startsWith('Sales')) return 'border-info/30 text-info bg-info/10';
+  return 'border-success/30 text-success bg-success/10';
 }
 
 function money(value: unknown): string {
@@ -237,24 +237,24 @@ export default function ShowOperations() {
   }, [shows, stageFilter]);
 
   const urgencyDot = (urgency: string) => {
-    if (urgency === 'critical') return 'bg-rose-500/20 text-rose-300 border border-rose-500/30';
-    if (urgency === 'warning') return 'bg-amber-500/20 text-amber-300 border border-amber-500/30';
-    return 'bg-white/5 text-slate-300 border border-white/10';
+    if (urgency === 'critical') return 'bg-danger/20 text-danger border border-danger/30';
+    if (urgency === 'warning') return 'bg-warning/20 text-warning border border-warning/30';
+    return 'bg-surface-elev-2/60 text-ink-secondary border border-border';
   };
 
   return (
     <section className="space-y-5">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 glass-panel p-4 border-white/5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 glass-panel p-4 border-border">
         <div>
-          <span className="text-[10px] font-mono uppercase tracking-widest text-slate-400">Show Pipeline</span>
-          <h2 className="text-xl font-bold text-white">Show Operations</h2>
+          <span className="text-[10px] font-mono uppercase tracking-widest text-section-ops">Show Pipeline</span>
+          <h2 className="text-xl font-bold text-ink">Show Operations</h2>
         </div>
         <div className="flex items-center gap-3">
           <button
             type="button"
             disabled={syncing}
             onClick={handleSync}
-            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-white/10 bg-black/40 text-[10px] font-mono font-bold text-gold-300 uppercase tracking-wider hover:bg-white/5 disabled:opacity-50 transition-all"
+            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-surface/60 text-[10px] font-mono font-bold text-gold-300 uppercase tracking-wider hover:bg-surface-elev-2/60 disabled:opacity-50 transition-all"
           >
             <RefreshCw className={cn('w-3 h-3', syncing && 'animate-spin')} /> {syncing ? 'SYNCING…' : 'SYNC SOURCES'}
           </button>
@@ -262,20 +262,20 @@ export default function ShowOperations() {
       </div>
 
       {notice && (
-        <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-4 py-3 text-[10px] font-mono text-emerald-300 uppercase tracking-tighter">
+        <div className="rounded-lg border border-success/25 bg-success/10 px-4 py-3 text-[10px] font-mono text-success uppercase tracking-tighter">
           {notice}
         </div>
       )}
       {error && (
-        <div className="rounded-lg border border-rose-500/20 bg-rose-500/5 px-4 py-3 text-[10px] font-mono text-rose-400 uppercase tracking-tighter">
+        <div className="rounded-lg border border-danger/25 bg-danger/10 px-4 py-3 text-[10px] font-mono text-danger uppercase tracking-tighter">
           {error}
         </div>
       )}
 
-      <div className="glass-panel p-1 border border-white/5">
-        <form onSubmit={handleQuickShow} className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-4 border-b border-white/5">
+      <div className="glass-panel p-1 border border-border">
+        <form onSubmit={handleQuickShow} className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-4 border-b border-border">
           <div className="flex flex-col gap-1.5">
-            <span className="text-[9px] font-mono uppercase text-slate-500">Show Name</span>
+            <span className="text-[9px] font-mono uppercase text-ink-muted">Show Name</span>
             <input
               value={quickName}
               onChange={(e) => setQuickName(e.target.value)}
@@ -284,7 +284,7 @@ export default function ShowOperations() {
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <span className="text-[9px] font-mono uppercase text-slate-500">Venue</span>
+            <span className="text-[9px] font-mono uppercase text-ink-muted">Venue</span>
             <input
               value={quickVenue}
               onChange={(e) => setQuickVenue(e.target.value)}
@@ -293,7 +293,7 @@ export default function ShowOperations() {
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <span className="text-[9px] font-mono uppercase text-slate-500">City</span>
+            <span className="text-[9px] font-mono uppercase text-ink-muted">City</span>
             <input
               value={quickCity}
               onChange={(e) => setQuickCity(e.target.value)}
@@ -302,13 +302,13 @@ export default function ShowOperations() {
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <span className="text-[9px] font-mono uppercase text-slate-500">Start Date</span>
+            <span className="text-[9px] font-mono uppercase text-ink-muted">Start Date</span>
             <input type="date" value={quickDate} onChange={(e) => setQuickDate(e.target.value)} className="input-dark text-xs" />
           </div>
           <button
             type="submit"
             disabled={saving || !quickName.trim()}
-            className="col-span-1 sm:col-span-1 h-10 bg-gradient-to-r from-gold-600/80 to-blue-600/80 hover:from-gold-500 hover:to-blue-500 text-white text-[10px] font-bold uppercase rounded py-2 disabled:opacity-50"
+            className="col-span-1 sm:col-span-1 h-10 bg-gradient-to-r from-gold-500 to-gold-400 hover:from-gold-400 hover:to-gold-300 text-surface text-[10px] font-bold uppercase rounded py-2 disabled:opacity-50"
           >
             Add Show
           </button>
@@ -317,22 +317,22 @@ export default function ShowOperations() {
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-white/5 bg-black/20">
-                <th className="px-4 py-3 text-[9px] font-mono uppercase text-slate-400 tracking-wider">Show</th>
-                <th className="px-4 py-3 text-[9px] font-mono uppercase text-slate-400 tracking-wider">Stage</th>
-                <th className="px-4 py-3 text-[9px] font-mono uppercase text-slate-400 tracking-wider">Venue · City</th>
-                <th className="px-4 py-3 text-[9px] font-mono uppercase text-slate-400 tracking-wider">Dates</th>
-                <th className="px-4 py-3 text-[9px] font-mono uppercase text-slate-400 tracking-wider text-right">Rates</th>
-                <th className="px-4 py-3 text-[9px] font-mono uppercase text-slate-400 tracking-wider text-right">Until</th>
-                <th className="px-4 py-3 text-[9px] font-mono uppercase text-slate-400 tracking-wider">Status</th>
-                <th className="px-4 py-3 text-[9px] font-mono uppercase text-slate-400 tracking-wider text-right">Actions</th>
+              <tr className="border-b border-border bg-surface/40">
+                <th className="px-4 py-3 text-[9px] font-mono uppercase text-ink-secondary tracking-wider">Show</th>
+                <th className="px-4 py-3 text-[9px] font-mono uppercase text-ink-secondary tracking-wider">Stage</th>
+                <th className="px-4 py-3 text-[9px] font-mono uppercase text-ink-secondary tracking-wider">Venue · City</th>
+                <th className="px-4 py-3 text-[9px] font-mono uppercase text-ink-secondary tracking-wider">Dates</th>
+                <th className="px-4 py-3 text-[9px] font-mono uppercase text-ink-secondary tracking-wider text-right">Rates</th>
+                <th className="px-4 py-3 text-[9px] font-mono uppercase text-ink-secondary tracking-wider text-right">Until</th>
+                <th className="px-4 py-3 text-[9px] font-mono uppercase text-ink-secondary tracking-wider">Status</th>
+                <th className="px-4 py-3 text-[9px] font-mono uppercase text-ink-secondary tracking-wider text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
               {visibleShows.length === 0 && (
                 <tr>
                   <td colSpan={8} className="px-4 py-10 text-center">
-                    <p className="text-[10px] text-slate-500 font-mono uppercase tracking-tighter">
+                    <p className="text-[10px] text-ink-muted font-mono uppercase tracking-tighter">
                       {loading ? 'Loading pipeline…' : 'No shows in the radar yet. Add a show or sync sources.'}
                     </p>
                   </td>
@@ -352,13 +352,13 @@ export default function ShowOperations() {
                 return (
                   <tr
                     key={show.id}
-                    className="border-b border-white/5 hover:bg-white/3 transition-colors group"
+                    className="border-b border-border hover:bg-surface-elev-2/50 transition-colors group"
                   >
                     <td className="px-4 py-3">
-                      <div className="text-sm font-mono text-white">{show.show_name}</div>
+                      <div className="text-sm font-mono text-ink">{show.show_name}</div>
                       <div className="flex items-center gap-2 mt-1">
-                        <MapPin className="w-3 h-3 text-slate-600 shrink-0" />
-                        <span className="text-[9px] text-slate-400 font-mono">{venueText}</span>
+                        <MapPin className="w-3 h-3 text-ink-muted shrink-0" />
+                        <span className="text-[9px] text-ink-secondary font-mono">{venueText}</span>
                       </div>
                     </td>
                     <td className="px-4 py-3">
@@ -368,9 +368,9 @@ export default function ShowOperations() {
                         <ArrowRight className="w-2.5 h-2.5 shrink-0" /> {stage.split(' — ')[0]}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-[10px] font-mono text-slate-300">{venueText}</td>
-                    <td className="px-4 py-3 text-[10px] font-mono text-slate-300">{dateText}</td>
-                    <td className="px-4 py-3 text-right text-[10px] font-mono text-slate-300">
+                    <td className="px-4 py-3 text-[10px] font-mono text-ink-secondary">{venueText}</td>
+                    <td className="px-4 py-3 text-[10px] font-mono text-ink-secondary">{dateText}</td>
+                    <td className="px-4 py-3 text-right text-[10px] font-mono text-ink-secondary">
                       <div>
                         Con {money(show.con_rate)}
                       </div>
@@ -381,7 +381,7 @@ export default function ShowOperations() {
                         Trav {money(show.travellanda_rate)}
                       </div>
                       {Number.isFinite(bestRate) && bestRate >= 0 && (
-                        <div className="mt-1 text-[9px] font-mono text-emerald-400">
+                        <div className="mt-1 text-[9px] font-mono text-success">
                           Best {money(bestRate)}
                         </div>
                       )}
@@ -394,18 +394,18 @@ export default function ShowOperations() {
                         {show.days_until_show === null ? '—' : `${show.days_until_show}d`}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-[10px] font-mono text-slate-300">
+                    <td className="px-4 py-3 text-[10px] font-mono text-ink-secondary">
                       {show.mailshake_status !== 'not_started' && show.mailshake_status ? (
                         <>
                           <div>{show.mailshake_status.replace(/_/g, ' ')}</div>
                           {show.signnow_status && (
-                            <div className="mt-0.5 text-[9px] text-slate-500">
+                            <div className="mt-0.5 text-[9px] text-ink-muted">
                               SignNow: {show.signnow_status}
                             </div>
                           )}
                         </>
                       ) : (
-                        <span className="text-slate-500 italic">Awaiting outreach</span>
+                        <span className="text-ink-muted italic">Awaiting outreach</span>
                       )}
                     </td>
                     <td className="px-4 py-3 text-right">
@@ -425,8 +425,8 @@ export default function ShowOperations() {
           </table>
         </div>
 
-        <div className="px-4 py-4 border-t border-white/5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2 text-[9px] font-mono text-slate-400 uppercase tracking-tighter">
+        <div className="px-4 py-4 border-t border-border flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-[9px] font-mono text-ink-secondary uppercase tracking-tighter">
             <button
               type="button"
               onClick={() => setStageFilter('all')}
@@ -434,7 +434,7 @@ export default function ShowOperations() {
                 'px-2.5 py-1 rounded border transition-colors cursor-pointer',
                 stageFilter === 'all'
                   ? 'bg-gold-500/20 border-gold-400/40 text-gold-300'
-                  : 'border-transparent text-slate-400 hover:bg-white/10 hover:text-white',
+                  : 'border-transparent text-ink-secondary hover:bg-surface-elev-2 hover:text-ink',
               )}
             >
               All ({shows.length})
@@ -447,15 +447,15 @@ export default function ShowOperations() {
                 className={cn(
                   'px-2.5 py-1 rounded border transition-colors cursor-pointer',
                   stageFilter === stageItem.label
-                    ? 'bg-white/10 border-white/20 text-white'
-                    : 'border-transparent text-slate-400 hover:bg-white/10 hover:text-white',
+                    ? 'bg-surface-elev-2 border-border-strong text-ink'
+                    : 'border-transparent text-ink-secondary hover:bg-surface-elev-2 hover:text-ink',
                 )}
               >
                 {stageItem.label}
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-2 text-[9px] font-mono text-slate-400">
+          <div className="flex items-center gap-2 text-[9px] font-mono text-ink-secondary">
             <span className="w-1.5 h-1.5 rounded-full bg-gold-400" /> {visibleShows.length} showing
           </div>
         </div>
@@ -463,67 +463,67 @@ export default function ShowOperations() {
 
       {selectedShow && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-surface/80 backdrop-blur-sm p-4"
           onClick={() => setSelectedShow(null)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl border border-white/15 bg-[#0f0c05] p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-lg rounded-2xl border border-border-strong bg-surface-elev p-6 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <span className="text-[9px] font-mono uppercase tracking-widest text-gold-400">Show Details</span>
-                <h3 className="text-lg font-bold text-white mt-0.5">{selectedShow.show_name}</h3>
-                <p className="text-xs text-slate-400 font-mono mt-1">
+                <h3 className="text-lg font-bold text-ink mt-0.5">{selectedShow.show_name}</h3>
+                <p className="text-xs text-ink-secondary font-mono mt-1">
                   {[selectedShow.venue, selectedShow.city_state].filter(Boolean).join(' · ') || 'Venue TBD'}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedShow(null)}
-                className="p-1.5 rounded-lg border border-white/10 text-slate-400 hover:text-white hover:bg-white/10"
+                className="p-1.5 rounded-lg border border-border text-ink-secondary hover:text-ink hover:bg-surface-elev-2"
                 aria-label="Close show details"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="grid grid-cols-2 gap-3 text-[11px] font-mono">
-              <div className="rounded-xl bg-black/40 border border-white/10 p-3">
-                <div className="text-[9px] text-slate-500 uppercase">Dates</div>
-                <div className="text-white mt-1">
+              <div className="rounded-xl bg-surface/60 border border-border p-3">
+                <div className="text-[9px] text-ink-muted uppercase">Dates</div>
+                <div className="text-ink mt-1">
                   {selectedShow.start_date ? `${selectedShow.start_date}${selectedShow.end_date ? ` – ${selectedShow.end_date}` : ''}` : 'TBD'}
                 </div>
               </div>
-              <div className="rounded-xl bg-black/40 border border-white/10 p-3">
-                <div className="text-[9px] text-slate-500 uppercase">Stage</div>
+              <div className="rounded-xl bg-surface/60 border border-border p-3">
+                <div className="text-[9px] text-ink-muted uppercase">Stage</div>
                 <div className="text-gold-300 mt-1">{deriveStage(selectedShow)}</div>
               </div>
-              <div className="rounded-xl bg-black/40 border border-white/10 p-3">
-                <div className="text-[9px] text-slate-500 uppercase">Rates (Con / TBO / Trav)</div>
-                <div className="text-white mt-1">
+              <div className="rounded-xl bg-surface/60 border border-border p-3">
+                <div className="text-[9px] text-ink-muted uppercase">Rates (Con / TBO / Trav)</div>
+                <div className="text-ink mt-1">
                   {money(selectedShow.con_rate)} / {money(selectedShow.tbo_rate)} / {money(selectedShow.travellanda_rate)}
                 </div>
               </div>
-              <div className="rounded-xl bg-black/40 border border-white/10 p-3">
-                <div className="text-[9px] text-slate-500 uppercase">Cancellation</div>
-                <div className="text-white mt-1">
+              <div className="rounded-xl bg-surface/60 border border-border p-3">
+                <div className="text-[9px] text-ink-muted uppercase">Cancellation</div>
+                <div className="text-ink mt-1">
                   {selectedShow.cancellation_deadline || 'None recorded'}
                 </div>
               </div>
             </div>
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-border">
               <button
                 type="button"
                 disabled={deletingId === selectedShow.id}
                 onClick={() => void handleDeleteShow(selectedShow.id)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 text-[10px] font-mono uppercase disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-danger/30 bg-danger/10 text-danger hover:bg-danger/20 text-[10px] font-mono uppercase disabled:opacity-50"
               >
                 <Trash2 className="w-3.5 h-3.5" /> {deletingId === selectedShow.id ? 'Deleting…' : 'Delete Show'}
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedShow(null)}
-                className="px-4 py-2 rounded-lg bg-white/10 text-white hover:bg-white/15 text-[10px] font-mono uppercase"
+                className="px-4 py-2 rounded-lg bg-surface-elev-2 text-ink hover:bg-surface-elev-3 text-[10px] font-mono uppercase"
               >
                 Close
               </button>

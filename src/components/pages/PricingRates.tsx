@@ -196,11 +196,11 @@ export default function PricingRates() {
 
   return (
     <section className="space-y-5">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 glass-panel p-4 border-white/5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 glass-panel p-4 border-border">
         <div>
-          <span className="text-[10px] font-mono uppercase tracking-widest text-slate-400">Rate Comparison</span>
-          <h2 className="text-xl font-bold text-white">Pricing & Rates</h2>
-          <p className="text-[10px] text-slate-400 font-mono uppercase tracking-tighter mt-1">
+          <span className="text-[10px] font-mono uppercase tracking-widest text-section-pricing">Rate Comparison</span>
+          <h2 className="text-xl font-bold text-ink">Pricing & Rates</h2>
+          <p className="text-[10px] text-ink-secondary font-mono uppercase tracking-tighter mt-1">
             Convention vs Direct rates · TBO / Travellanda cancellation checks
           </p>
         </div>
@@ -224,12 +224,12 @@ export default function PricingRates() {
             type="button"
             disabled={syncing}
             onClick={handleSync}
-            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-white/10 bg-black/40 text-[10px] font-mono font-bold text-gold-300 uppercase tracking-wider hover:bg-white/5 disabled:opacity-50 transition-all cursor-pointer"
+            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-surface/60 text-[10px] font-mono font-bold text-gold-300 uppercase tracking-wider hover:bg-surface-elev-2/60 disabled:opacity-50 transition-all cursor-pointer"
           >
             <RefreshCw className={cn('w-3 h-3', syncing && 'animate-spin')} /> {syncing ? 'SYNCING…' : 'SYNC SOURCES'}
           </button>
-          <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-white/10 bg-black/40">
-            <span className="text-[9px] font-mono text-slate-400 uppercase">Nights</span>
+          <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-surface/60">
+            <span className="text-[9px] font-mono text-ink-secondary uppercase">Nights</span>
             <input
               type="number"
               min="1"
@@ -243,29 +243,29 @@ export default function PricingRates() {
       </div>
 
       {notice && (
-        <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-4 py-3 text-[10px] font-mono text-emerald-300 uppercase tracking-tighter">
+        <div className="rounded-lg border border-success/25 bg-success/10 px-4 py-3 text-[10px] font-mono text-success uppercase tracking-tighter">
           {notice}
         </div>
       )}
       {error && (
-        <div className="rounded-lg border border-rose-500/20 bg-rose-500/5 px-4 py-3 text-[10px] font-mono text-rose-400 uppercase tracking-tighter">
+        <div className="rounded-lg border border-danger/25 bg-danger/10 px-4 py-3 text-[10px] font-mono text-danger uppercase tracking-tighter">
           {error}
         </div>
       )}
 
-      <div className="glass-panel border border-white/5">
+      <div className="glass-panel border border-border">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-white/5 bg-black/20">
-                <th className="px-4 py-3 text-[9px] font-mono uppercase text-slate-400 tracking-wider">Show</th>
-                <th className="px-4 py-3 text-[9px] font-mono uppercase text-slate-400 tracking-wider">Hotel</th>
-                <th className="px-4 py-3 text-[9px] font-mono uppercase text-slate-400 tracking-wider text-right">Convention</th>
-                <th className="px-4 py-3 text-[9px] font-mono uppercase text-slate-400 tracking-wider text-right">TBO Direct</th>
-                <th className="px-4 py-3 text-[9px] font-mono uppercase text-slate-400 tracking-wider text-right">Travellanda Direct</th>
-                <th className="px-4 py-3 text-[9px] font-mono uppercase text-slate-400 tracking-wider text-right">Best Rate</th>
-                <th className="px-4 py-3 text-[9px] font-mono uppercase text-slate-400 tracking-wider text-right">Platform</th>
-                <th className="px-4 py-3 text-[9px] font-mono uppercase text-slate-400 tracking-wider">Cancellation</th>
+              <tr className="border-b border-border bg-surface/40">
+                <th className="px-4 py-3 text-[9px] font-mono uppercase text-ink-secondary tracking-wider">Show</th>
+                <th className="px-4 py-3 text-[9px] font-mono uppercase text-ink-secondary tracking-wider">Hotel</th>
+                <th className="px-4 py-3 text-[9px] font-mono uppercase text-ink-secondary tracking-wider text-right">Convention</th>
+                <th className="px-4 py-3 text-[9px] font-mono uppercase text-ink-secondary tracking-wider text-right">TBO Direct</th>
+                <th className="px-4 py-3 text-[9px] font-mono uppercase text-ink-secondary tracking-wider text-right">Travellanda Direct</th>
+                <th className="px-4 py-3 text-[9px] font-mono uppercase text-ink-secondary tracking-wider text-right">Best Rate</th>
+                <th className="px-4 py-3 text-[9px] font-mono uppercase text-ink-secondary tracking-wider text-right">Platform</th>
+                <th className="px-4 py-3 text-[9px] font-mono uppercase text-ink-secondary tracking-wider">Cancellation</th>
               </tr>
             </thead>
             <tbody>
@@ -273,8 +273,8 @@ export default function PricingRates() {
                 <tr>
                   <td colSpan={8} className="px-4 py-12 text-center">
                     <div className="flex flex-col items-center gap-2">
-                      <FileText className="w-8 h-8 text-slate-700/50" />
-                      <p className="text-[10px] text-slate-400 font-mono uppercase tracking-tighter">
+                      <FileText className="w-8 h-8 text-ink-muted/60" />
+                      <p className="text-[10px] text-ink-secondary font-mono uppercase tracking-tighter">
                         {loading ? 'Loading rates…' : shows.length === 0 ? 'No priced shows available yet. Upload an .xlsx sheet or sync sources.' : 'Shows loaded, but no hotel offers have been parsed yet. Upload an .xlsx pricing sheet.'}
                       </p>
                     </div>
@@ -290,21 +290,21 @@ export default function PricingRates() {
                   return (
                     <tr
                       key={`${show.id}-${offer.hotel_name ?? ''}`}
-                      className="border-b border-white/5 hover:bg-white/3 transition-colors"
+                      className="border-b border-border hover:bg-surface-elev-2/50 transition-colors"
                     >
                       <td className="px-4 py-3">
-                        <div className="font-mono text-sm text-white">{show.show_name}</div>
+                        <div className="font-mono text-sm text-ink">{show.show_name}</div>
                         <div className="flex items-center gap-2 mt-1">
-                          <MapPin className="w-3 h-3 text-slate-600 shrink-0" />
-                          <span className="text-[9px] text-slate-400 font-mono">
+                          <MapPin className="w-3 h-3 text-ink-muted shrink-0" />
+                          <span className="text-[9px] text-ink-secondary font-mono">
                             {[show.venue, show.city_state].filter(Boolean).join(' · ') || '—'}
                           </span>
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-mono text-sm text-white">{offer.hotel_name || 'Hotel option'}</div>
+                        <div className="font-mono text-sm text-ink">{offer.hotel_name || 'Hotel option'}</div>
                         {offer.rating && (
-                          <div className="text-[9px] text-slate-400 font-mono">
+                          <div className="text-[9px] text-ink-secondary font-mono">
                             Rating {offer.rating} · {offer.distance || 'distance n/a'}
                           </div>
                         )}
@@ -312,7 +312,7 @@ export default function PricingRates() {
                       <td className="px-4 py-3 text-right">
                         <span className="font-mono text-sm">{formatMoney(offer.con_rate)}</span>
                         {nightsValid && conTotal != null && (
-                          <div className="text-[9px] text-slate-500 font-mono mt-0.5">
+                          <div className="text-[9px] text-ink-muted font-mono mt-0.5">
                             × {nights} nights = {formatMoney(conTotal)}
                           </div>
                         )}
@@ -320,7 +320,7 @@ export default function PricingRates() {
                       <td className="px-4 py-3 text-right">
                         <span className="font-mono text-sm">{formatMoney(offer.tbo_rate)}</span>
                         {nightsValid && tboTotal != null && (
-                          <div className="text-[9px] text-slate-500 font-mono mt-0.5">
+                          <div className="text-[9px] text-ink-muted font-mono mt-0.5">
                             × {nights} nights = {formatMoney(tboTotal)}
                           </div>
                         )}
@@ -328,31 +328,31 @@ export default function PricingRates() {
                       <td className="px-4 py-3 text-right">
                         <span className="font-mono text-sm">{formatMoney(offer.travellanda_rate)}</span>
                         {nightsValid && travTotal != null && (
-                          <div className="text-[9px] text-slate-500 font-mono mt-0.5">
+                          <div className="text-[9px] text-ink-muted font-mono mt-0.5">
                             × {nights} nights = {formatMoney(travTotal)}
                           </div>
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="font-mono text-sm text-emerald-400">
+                        <div className="font-mono text-sm text-success">
                           {best ? formatMoney(best.amount) : '—'}
                         </div>
                         {spread != null && (
-                          <div className="text-[9px] text-slate-500 font-mono mt-0.5">
+                          <div className="text-[9px] text-ink-muted font-mono mt-0.5">
                             Spread {formatMoney(spread)}
                           </div>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-[10px] font-mono text-slate-300">
+                      <td className="px-4 py-3 text-[10px] font-mono text-ink-secondary">
                         {show.booking_platform || '—'}
                       </td>
                       <td className="px-4 py-3 text-[10px] font-mono">
                         {show.cancellation_deadline ? (
-                          <span className="text-[10px] text-emerald-300 font-mono uppercase">
+                          <span className="text-[10px] text-success font-mono uppercase">
                             Cancel by {show.cancellation_deadline}
                           </span>
                         ) : (
-                          <span className="text-slate-500 italic">No deadline recorded</span>
+                          <span className="text-ink-muted italic">No deadline recorded</span>
                         )}
                       </td>
                     </tr>
@@ -362,11 +362,11 @@ export default function PricingRates() {
             </tbody>
           </table>
         </div>
-        <div className="px-4 py-3 border-t border-white/5 flex items-center justify-between">
-          <span className="text-[9px] font-mono text-slate-500 uppercase tracking-tighter">
+        <div className="px-4 py-3 border-t border-border flex items-center justify-between">
+          <span className="text-[9px] font-mono text-ink-muted uppercase tracking-tighter">
             Convention rate = show block / hosted rate · Direct rates from TBO and Travellanda
           </span>
-          <span className="text-[9px] font-mono text-slate-500 uppercase tracking-tighter">
+          <span className="text-[9px] font-mono text-ink-muted uppercase tracking-tighter">
             {rateRows.length} hotel options across {shows.length} show(s)
           </span>
         </div>

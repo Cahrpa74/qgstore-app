@@ -5,65 +5,107 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   --font-serif: "Playfair Display", serif;
 
-  /* Obsidian & Gold hierarchy (base canvas #080704). */
-  --color-slate-950: #0a0800;
-  --color-brand-gold: #d4af37;
-  --color-brand-gold-dark: #b8941e;
-  --color-brand-amber: #f59e0b;
-  --color-brand-bronze: #8b6914;
-  --color-gold-50: #fdf6e3;
-  --color-gold-100: #f6e7c4;
+  /* Deep Navy & Champagne Gold hierarchy (base canvas #050a14). */
+  --color-slate-950: #050a14;
+
+  /* Surfaces & glass. */
+  --color-surface: #050a14;
+  --color-surface-elev: #0a1322;
+  --color-surface-elev-2: #101c31;
+  --color-surface-elev-3: #16243d;
+  --color-glass: rgba(10, 19, 34, 0.74);
+  --color-glass-elev: rgba(16, 28, 49, 0.80);
+
+  /* Borders. */
+  --color-border: rgba(148, 163, 184, 0.12);
+  --color-border-strong: rgba(148, 163, 184, 0.22);
+  --color-border-hover: rgba(212, 168, 83, 0.40);
+
+  /* Ink / text hierarchy (body text >= 4.5:1 on surfaces). */
+  --color-ink: #eef2f8;
+  --color-ink-secondary: #a9b4c6;
+  --color-ink-muted: #7e8aa0;
+
+  /* Champagne gold scale & brand tokens. */
+  --color-brand-gold: #d4a853;
+  --color-brand-gold-dark: #a07832;
+  --color-brand-amber: #e0b857;
+  --color-brand-bronze: #7d5d27;
+  --color-brand-teal: #22b8a6;
+  --color-gold-50: #fbf7ec;
+  --color-gold-100: #f3e7c6;
   --color-gold-200: #e9d49a;
-  --color-gold-300: #d9b865;
-  --color-gold-400: #d4af37;
-  --color-gold-500: #c99a1c;
-  --color-gold-600: #b8941e;
-  --color-gold-900: #4a3708;
+  --color-gold-300: #e0c074;
+  --color-gold-400: #d4a853;
+  --color-gold-500: #bf9140;
+  --color-gold-600: #a07832;
+  --color-gold-700: #7d5d27;
+  --color-gold-900: #3a2b12;
 
-  /* UI/UX Pro Max design tokens — surface elevation & borders. */
-  --color-surface: #080704;
-  --color-surface-elev: #0f0c05;
-  --color-surface-elev-2: #15110a;
-  --color-border: rgba(212, 175, 55, 0.08);
-  --color-border-hover: rgba(212, 175, 55, 0.3);
-  --color-glass: rgba(10, 8, 0, 0.6);
-  --color-glass-elev: rgba(15, 12, 5, 0.75);
+  /* Section accents (small wayfinding only: icons, dots, active bars, 10–15% tints). */
+  --color-section-office: #e0b857;
+  --color-section-radar: #4cc9e0;
+  --color-section-ops: #3fcf9e;
+  --color-section-pricing: #a595f5;
+  --color-section-agents: #5fb3f0;
+  --color-section-admin: #f07a8e;
 
-  /* Section accent tokens (carried from UI/UX Pro Max palette). */
-  --color-section-amber: #fbbf24;
-  --color-section-emerald: #34d399;
-  --color-section-violet: #a78bfa;
-  --color-section-sky: #38bdf8;
-  --color-section-rose: #fb7185;
-  --color-section-cyan: #22d3ee;
+  /* Legacy section accent aliases (kept pointing to harmonized tokens). */
+  --color-section-amber: var(--color-section-office);
+  --color-section-cyan: var(--color-section-radar);
+  --color-section-emerald: var(--color-section-ops);
+  --color-section-violet: var(--color-section-pricing);
+  --color-section-sky: var(--color-section-agents);
+  --color-section-rose: var(--color-section-admin);
+
+  /* Semantic status tokens. */
+  --color-success: #3fcf9e;
+  --color-warning: #e8b04b;
+  --color-danger: #f07a8e;
+  --color-info: #5fb3f0;
 }
 
 @layer base {
   body {
-    @apply antialiased text-slate-300 bg-[#0a0800];
-    background: radial-gradient(circle at top right, #2a2210 0%, #0a0800 70%);
+    @apply antialiased text-ink-secondary bg-surface;
+    background-color: var(--color-surface);
+    background-image:
+      radial-gradient(circle at 85% 0%, rgba(212, 168, 83, 0.08) 0%, transparent 45%),
+      radial-gradient(circle at 12% 100%, rgba(34, 184, 166, 0.06) 0%, transparent 45%),
+      radial-gradient(circle at top right, #101c31 0%, #050a14 70%);
   }
 
   html {
     scroll-behavior: smooth;
   }
+
+  :focus-visible {
+    outline: 2px solid rgba(212, 168, 83, 0.65);
+    outline-offset: 2px;
+  }
 }
 
 @layer utilities {
   .glass-panel {
-    @apply bg-white/[0.03] border border-white/10 backdrop-blur-xl rounded-2xl;
+    @apply border border-border backdrop-blur-xl rounded-2xl;
     background: var(--color-glass);
-    box-shadow: 0 20px 40px -10px rgba(139, 105, 20, 0.3);
+    box-shadow:
+      0 20px 40px -12px rgba(2, 6, 16, 0.55),
+      inset 0 1px 0 rgba(238, 242, 248, 0.05);
   }
 
   .glass-card {
-    @apply bg-white/[0.02] border border-white/5 backdrop-blur-md rounded-xl hover:bg-white/[0.05] transition-all duration-300;
-    background: linear-gradient(135deg, rgba(212, 175, 55, 0.03) 0%, rgba(212, 175, 55, 0.01) 100%);
+    @apply border border-border backdrop-blur-md rounded-xl hover:border-border-hover transition-all duration-300;
+    background: linear-gradient(135deg, rgba(16, 28, 49, 0.62) 0%, rgba(10, 19, 34, 0.52) 100%);
+  }
+
+  .glass-card:hover {
+    background: linear-gradient(135deg, rgba(22, 36, 61, 0.72) 0%, rgba(16, 28, 49, 0.62) 100%);
   }
 
   .input-dark {
-    @apply bg-black/40 border border-white/10 rounded-lg px-4 py-2.5 text-sm text-gold-200 focus:outline-none focus:border-brand-gold/50 transition-all duration-200;
-    background: rgba(0, 0, 0, 0.4);
+    @apply border border-border rounded-lg px-4 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-border-hover transition-all duration-200;
+    background: rgba(5, 10, 20, 0.65);
   }
 
   .input-dark-icon {
@@ -73,36 +115,47 @@
   .input-dark:-webkit-autofill,
   .input-dark:-webkit-autofill:hover,
   .input-dark:-webkit-autofill:focus {
-    -webkit-box-shadow: 0 0 0 1000px #0f0c05 inset !important;
-    -webkit-text-fill-color: #e9d49a !important;
-    caret-color: #e9d49a;
+    -webkit-box-shadow: 0 0 0 1000px var(--color-surface-elev) inset !important;
+    -webkit-text-fill-color: var(--color-ink) !important;
+    caret-color: var(--color-gold-200);
     transition: background-color 9999s ease-in-out 0s;
   }
 
   .input-dark:focus {
-    box-shadow: 0 0 0 1px var(--color-brand-gold), 0 0 15px rgba(212, 175, 55, 0.15);
+    border-color: var(--color-border-hover);
+    box-shadow: 0 0 0 1px var(--color-brand-gold), 0 0 16px rgba(212, 168, 83, 0.16);
   }
 
   .btn-gradient {
-    @apply text-white font-bold uppercase tracking-[0.1em] rounded-lg transition-all duration-300 font-mono text-xs shadow-lg;
-    background: linear-gradient(135deg, #d4af37 0%, #b8941e 50%, #f59e0b 100%);
+    @apply text-surface font-bold uppercase tracking-[0.1em] rounded-lg transition-all duration-300 font-mono text-xs shadow-lg;
+    background: linear-gradient(135deg, var(--color-gold-200) 0%, var(--color-gold-400) 50%, var(--color-gold-500) 100%);
   }
 
   .btn-gradient:hover {
     transform: translateY(-2px);
-    box-shadow: 0 10px 30px -10px rgba(212, 175, 55, 0.4);
+    box-shadow: 0 10px 30px -10px rgba(212, 168, 83, 0.40);
+  }
+
+  .btn-gradient:focus-visible {
+    outline: 2px solid var(--color-gold-200);
+    outline-offset: 2px;
   }
 
   .btn-outline {
-    @apply border border-white/10 bg-transparent text-gold-300 hover:bg-white/5 hover:border-brand-gold/50 rounded-lg transition-all duration-300 font-mono text-xs uppercase tracking-[0.1em] py-2.5 px-4;
+    @apply border border-border-strong bg-transparent text-gold-200 hover:bg-surface-elev-2/60 hover:border-border-hover rounded-lg transition-all duration-300 font-mono text-xs uppercase tracking-[0.1em] py-2.5 px-4;
   }
 
   .btn-outline:hover {
-    box-shadow: 0 0 20px rgba(212, 175, 55, 0.1);
+    box-shadow: 0 0 20px rgba(212, 168, 83, 0.12);
+  }
+
+  .btn-outline:focus-visible {
+    outline: 2px solid rgba(212, 168, 83, 0.65);
+    outline-offset: 2px;
   }
 
   .terminal-text {
-    @apply font-mono text-[11px] leading-relaxed text-gold-200/60;
+    @apply font-mono text-[11px] leading-relaxed text-ink-secondary;
   }
 
   .custom-scrollbar::-webkit-scrollbar {
@@ -110,19 +163,19 @@
     height: 6px;
   }
   .custom-scrollbar::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, 0.02);
+    background: rgba(148, 163, 184, 0.05);
     border-radius: 9999px;
   }
   .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: rgba(212, 175, 55, 0.2);
+    background: rgba(212, 168, 83, 0.22);
     border-radius: 9999px;
   }
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: rgba(212, 175, 55, 0.4);
+    background: rgba(212, 168, 83, 0.42);
   }
 
   .text-gradient {
-    background: linear-gradient(to right, #d4af37, #b8941e, #f59e0b);
+    background: linear-gradient(to right, var(--color-gold-200), var(--color-gold-400), var(--color-gold-500));
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
@@ -130,17 +183,17 @@
 
   .badge-verified {
     @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold font-mono uppercase tracking-tighter;
-    background: rgba(139, 105, 20, 0.1);
-    color: #d4af37;
-    border: 1px solid rgba(212, 175, 55, 0.3);
+    background: rgba(212, 168, 83, 0.12);
+    color: var(--color-gold-300);
+    border: 1px solid rgba(212, 168, 83, 0.30);
   }
 
   .shadow-cyan {
-    box-shadow: 0 0 30px rgba(212, 175, 55, 0.15);
+    box-shadow: 0 0 30px rgba(212, 168, 83, 0.15);
   }
 
   .shadow-emerald {
-    box-shadow: 0 0 30px rgba(212, 175, 55, 0.15);
+    box-shadow: 0 0 30px rgba(212, 168, 83, 0.15);
   }
 
   .animate-pulse-slow {
@@ -163,14 +216,22 @@
 .uux-surface-elev-2 {
   background: var(--color-surface-elev-2);
 }
+.uux-surface-elev-3 {
+  background: var(--color-surface-elev-3);
+}
 .uux-glass-panel {
-  @apply bg-white/[0.03] border border-white/10 backdrop-blur-xl rounded-2xl;
+  @apply border border-border backdrop-blur-xl rounded-2xl;
   background: var(--color-glass);
-  box-shadow: 0 20px 40px -10px rgba(139, 105, 20, 0.3);
+  box-shadow:
+    0 20px 40px -12px rgba(2, 6, 16, 0.55),
+    inset 0 1px 0 rgba(238, 242, 248, 0.05);
 }
 .uux-glass-elev {
-  @apply bg-white/[0.02] border border-white/5 backdrop-blur-md rounded-xl hover:bg-white/[0.05] transition-all duration-300;
+  @apply border border-border backdrop-blur-md rounded-xl hover:border-border-hover transition-all duration-300;
   background: var(--color-glass-elev);
+}
+.uux-glass-elev:hover {
+  background: rgba(22, 36, 61, 0.84);
 }
 .uux-border-gold {
   border-color: var(--color-brand-gold);
@@ -185,6 +246,6 @@
   animation: uux-keep-alive 3s ease-in-out infinite;
 }
 @keyframes uux-keep-alive {
-  0%, 100% { opacity: 1; box-shadow: 0 0 20px rgba(212, 175, 55, 0.15); }
-  50% { opacity: 0.85; box-shadow: 0 0 35px rgba(212, 175, 55, 0.25); }
+  0%, 100% { opacity: 1; box-shadow: 0 0 20px rgba(212, 168, 83, 0.15); }
+  50% { opacity: 0.85; box-shadow: 0 0 35px rgba(212, 168, 83, 0.25); }
 }

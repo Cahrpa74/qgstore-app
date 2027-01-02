@@ -96,15 +96,15 @@ const AGENT_ROLES: Record<AgentName, string> = {
 };
 
 const AGENT_COLORS = [
-  '#d4af37',
-  '#38b2ac',
-  '#8b5cf6',
-  '#3b82f6',
-  '#10b981',
-  '#f59e0b',
-  '#ec4899',
-  '#06b6d4',
-  '#a855f7',
+  '#d4a853',
+  '#22b8a6',
+  '#a595f5',
+  '#5fb3f0',
+  '#3fcf9e',
+  '#e8b04b',
+  '#f07a8e',
+  '#4cc9e0',
+  '#8f7ee6',
 ];
 const AGENT_SKIN_COLORS = [
   '#f0bd91',
@@ -228,7 +228,7 @@ function makeFloorTexture() {
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#12151c';
+    ctx.fillStyle = '#0a1322';
     ctx.fillRect(0, 0, 512, 512);
     const plankH = 64;
     const plankW = 256;
@@ -238,9 +238,9 @@ function makeFloorTexture() {
         const x = col * plankW + offset;
         const y = row * plankH;
         const shade = ((row * 3 + col) % 4) * 3;
-        ctx.fillStyle = `rgb(${21 + shade}, ${24 + shade}, ${31 + shade})`;
+        ctx.fillStyle = `rgb(${14 + shade}, ${24 + shade}, ${40 + shade})`;
         ctx.fillRect(x + 2, y + 2, plankW - 4, plankH - 4);
-        ctx.fillStyle = 'rgba(212, 175, 55, 0.04)';
+        ctx.fillStyle = 'rgba(212, 168, 83, 0.05)';
         ctx.fillRect(x + 2, y + 2, plankW - 4, 1);
       }
     }
@@ -260,13 +260,13 @@ function makeSkylineTexture() {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const sky = ctx.createLinearGradient(0, 0, 0, 384);
-    sky.addColorStop(0, '#080d18');
-    sky.addColorStop(0.55, '#121f34');
-    sky.addColorStop(1, '#2b2218');
+    sky.addColorStop(0, '#050a14');
+    sky.addColorStop(0.55, '#0e1d36');
+    sky.addColorStop(1, '#241f1c');
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, 1024, 384);
 
-    ctx.fillStyle = 'rgba(255, 240, 210, 0.45)';
+    ctx.fillStyle = 'rgba(243, 231, 198, 0.45)';
     for (let i = 0; i < 48; i += 1) {
       ctx.fillRect((i * 197) % 1024, (i * 73) % 160, 2, 2);
     }
@@ -276,12 +276,12 @@ function makeSkylineTexture() {
       const bh = 95 + ((b * 53) % 165);
       const bw = 34 + ((b * 17) % 18);
       const by = 384 - bh;
-      ctx.fillStyle = b % 2 === 0 ? '#0c121d' : '#101826';
+      ctx.fillStyle = b % 2 === 0 ? '#080f1d' : '#0c172a';
       ctx.fillRect(bx, by, bw, bh);
       for (let wy = by + 12; wy < 370; wy += 14) {
         for (let wx = bx + 5; wx < bx + bw - 6; wx += 9) {
           if (((wx * 7 + wy * 13) % 11) > 4) {
-            ctx.fillStyle = (wx + wy) % 5 === 0 ? 'rgba(243, 207, 118, 0.72)' : 'rgba(130, 195, 235, 0.35)';
+            ctx.fillStyle = (wx + wy) % 5 === 0 ? 'rgba(233, 212, 154, 0.72)' : 'rgba(95, 179, 240, 0.35)';
             ctx.fillRect(wx, wy, 4, 6);
           }
         }
@@ -301,26 +301,26 @@ function makeStudioBannerTexture() {
   if (!ctx) return new THREE.CanvasTexture(canvas);
 
   const bg = ctx.createLinearGradient(0, 0, 1024, 300);
-  bg.addColorStop(0, '#09090d');
-  bg.addColorStop(0.5, '#13131b');
-  bg.addColorStop(1, '#0b0b11');
+  bg.addColorStop(0, '#050a14');
+  bg.addColorStop(0.5, '#101c31');
+  bg.addColorStop(1, '#070d18');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, 1024, 300);
 
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.6)';
+  ctx.strokeStyle = 'rgba(212, 168, 83, 0.62)';
   ctx.lineWidth = 5;
   ctx.strokeRect(16, 16, 992, 268);
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#e7c667';
+  ctx.fillStyle = '#e0c074';
   ctx.font = '700 22px "JetBrains Mono", Consolas, monospace';
   ctx.fillText('QGSTORE · EXECUTIVE VILLA HEADQUARTERS', 512, 86);
 
-  ctx.fillStyle = '#f8f3e4';
+  ctx.fillStyle = '#fbf7ec';
   ctx.font = '700 66px Georgia, serif';
   ctx.fillText('QGStudio', 512, 178);
 
-  ctx.fillStyle = '#9aa6b8';
+  ctx.fillStyle = '#a9b4c6';
   ctx.font = '600 20px "JetBrains Mono", Consolas, monospace';
   ctx.fillText('CEO SUITE · 4 SPECIALIST ROOMS · 9 AGENTS', 512, 238);
 
@@ -335,28 +335,28 @@ function makeExecutiveNameplateTexture() {
   canvas.height = 160;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#0d0a06';
+    ctx.fillStyle = '#080f1c';
     ctx.fillRect(0, 0, 1024, 160);
-    ctx.strokeStyle = '#d4af37';
+    ctx.strokeStyle = '#d4a853';
     ctx.lineWidth = 6;
     ctx.strokeRect(8, 8, 1008, 144);
 
     // Center gold divider
-    ctx.fillStyle = 'rgba(212, 175, 55, 0.65)';
+    ctx.fillStyle = 'rgba(212, 168, 83, 0.65)';
     ctx.fillRect(510, 28, 4, 104);
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#f5d77f';
+    ctx.fillStyle = '#f3e7c6';
     ctx.font = '700 34px Georgia, serif';
     ctx.fillText('MAHMOUD', 260, 72);
-    ctx.fillStyle = '#cbd5e1';
+    ctx.fillStyle = '#a9b4c6';
     ctx.font = '600 18px "JetBrains Mono", Consolas, monospace';
     ctx.fillText('CEO & FOUNDER', 260, 112);
 
     ctx.fillStyle = '#f0c4ae';
     ctx.font = '700 34px Georgia, serif';
     ctx.fillText('AMIRA', 764, 72);
-    ctx.fillStyle = '#cbd5e1';
+    ctx.fillStyle = '#a9b4c6';
     ctx.font = '600 18px "JetBrains Mono", Consolas, monospace';
     ctx.fillText('CO-FOUNDER & PARTNER', 764, 112);
   }
@@ -371,16 +371,16 @@ function makeRateBoardTexture() {
   canvas.height = 360;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#0b0e14';
+    ctx.fillStyle = '#0a1322';
     ctx.fillRect(0, 0, 640, 360);
-    ctx.strokeStyle = '#ec4899';
+    ctx.strokeStyle = '#f07a8e';
     ctx.lineWidth = 4;
     ctx.strokeRect(6, 6, 628, 348);
 
-    ctx.fillStyle = '#f472b6';
+    ctx.fillStyle = '#f07a8e';
     ctx.font = '700 20px "JetBrains Mono", Consolas, monospace';
     ctx.fillText('FINANCE & PRICING BOARD', 26, 46);
-    ctx.fillStyle = 'rgba(244, 114, 182, 0.35)';
+    ctx.fillStyle = 'rgba(240, 122, 142, 0.35)';
     ctx.fillRect(26, 60, 588, 2);
 
     const rows = [
@@ -391,12 +391,12 @@ function makeRateBoardTexture() {
     ];
     rows.forEach((cols, r) => {
       const y = 112 + r * 54;
-      ctx.fillStyle = r === 0 ? '#94a3b8' : '#e2e8f0';
+      ctx.fillStyle = r === 0 ? '#7e8aa0' : '#eef2f8';
       ctx.font = `${r === 0 ? '700 14px' : '600 17px'} "JetBrains Mono", Consolas, monospace`;
       ctx.fillText(cols[0], 28, y);
       ctx.fillText(cols[1], 195, y);
       ctx.fillText(cols[2], 345, y);
-      ctx.fillStyle = r === 0 ? '#94a3b8' : '#34d399';
+      ctx.fillStyle = r === 0 ? '#7e8aa0' : '#3fcf9e';
       ctx.fillText(cols[3], 520, y);
     });
   }
@@ -413,7 +413,7 @@ function makeRoomSign(title: string, subtitle: string, accent: string, width = 3
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   if (ctx) {
-    ctx.fillStyle = 'rgba(10, 12, 18, 0.94)';
+    ctx.fillStyle = 'rgba(5, 10, 20, 0.94)';
     ctx.fillRect(6, 6, 628, 116);
     ctx.strokeStyle = accent;
     ctx.lineWidth = 4;
@@ -423,11 +423,11 @@ function makeRoomSign(title: string, subtitle: string, accent: string, width = 3
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = '#eef2f8';
     ctx.font = '700 28px "JetBrains Mono", Consolas, monospace';
     ctx.fillText(title.toUpperCase(), 54, 48);
 
-    ctx.fillStyle = '#cbd5e1';
+    ctx.fillStyle = '#a9b4c6';
     ctx.font = '600 18px "JetBrains Mono", Consolas, monospace';
     ctx.fillText(subtitle, 54, 86);
     texture.needsUpdate = true;
@@ -448,15 +448,15 @@ function makeStatusLabel(agent: AgentState) {
 
   ctx.clearRect(0, 0, 512, 84);
   const bg = agent.status === 'error'
-    ? 'rgba(72, 16, 26, 0.94)'
+    ? 'rgba(56, 18, 28, 0.94)'
     : agent.status === 'done'
-      ? 'rgba(20, 42, 32, 0.92)'
-      : 'rgba(13, 17, 26, 0.92)';
+      ? 'rgba(14, 42, 34, 0.92)'
+      : 'rgba(10, 19, 34, 0.92)';
   const border = agent.status === 'error'
-    ? '#f87171'
+    ? '#f07a8e'
     : agent.status === 'done'
-      ? '#6ee7b7'
-      : '#d4af37';
+      ? '#3fcf9e'
+      : '#d4a853';
 
   ctx.fillStyle = bg;
   ctx.fillRect(10, 10, 492, 64);
@@ -470,7 +470,7 @@ function makeStatusLabel(agent: AgentState) {
       ? 'ALERT: ERROR'
       : (agent.current_task.trim() || 'Working...').slice(0, 32);
 
-  ctx.fillStyle = '#f8fafc';
+  ctx.fillStyle = '#eef2f8';
   ctx.font = '700 24px "JetBrains Mono", Consolas, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -493,12 +493,12 @@ function makePlaque(name: string, accent: string, scaleW = 2.1) {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   if (ctx) {
-    ctx.fillStyle = 'rgba(12, 14, 20, 0.93)';
+    ctx.fillStyle = 'rgba(10, 19, 34, 0.93)';
     ctx.fillRect(4, 4, 552, 68);
     ctx.strokeStyle = accent;
     ctx.lineWidth = 3;
     ctx.strokeRect(4, 4, 552, 68);
-    ctx.fillStyle = '#f1f5f9';
+    ctx.fillStyle = '#eef2f8';
     ctx.font = '700 24px "JetBrains Mono", Consolas, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -597,33 +597,33 @@ function renderMonitorCanvas(
   const w = canvas.width;
   const h = canvas.height;
 
-  ctx.fillStyle = '#090e15';
+  ctx.fillStyle = '#050a14';
   ctx.fillRect(0, 0, w, h);
 
-  ctx.fillStyle = '#111824';
+  ctx.fillStyle = '#101c31';
   ctx.fillRect(0, 0, w, 54);
   ctx.fillStyle = accent;
   ctx.fillRect(0, 52, w, 2);
 
-  ctx.fillStyle = '#f8fafc';
+  ctx.fillStyle = '#eef2f8';
   ctx.font = '700 22px "JetBrains Mono", Consolas, monospace';
   ctx.textAlign = 'left';
   ctx.fillText(agent.agent_name.toUpperCase(), 16, 26);
 
-  ctx.fillStyle = '#94a3b8';
+  ctx.fillStyle = '#a9b4c6';
   ctx.font = '600 13px "JetBrains Mono", Consolas, monospace';
   ctx.fillText(AGENT_ROLES[agent.agent_name], 16, 44);
 
   const statusColor = agent.status === 'error'
-    ? '#ef4444'
+    ? '#f07a8e'
     : agent.status === 'done'
-      ? '#34d399'
+      ? '#3fcf9e'
       : agent.status === 'working'
-        ? '#f59e0b'
-        : '#64748b';
+        ? '#e8b04b'
+        : '#7e8aa0';
   ctx.fillStyle = statusColor;
   ctx.fillRect(w - 118, 12, 104, 28);
-  ctx.fillStyle = '#090e15';
+  ctx.fillStyle = '#050a14';
   ctx.font = '700 15px "JetBrains Mono", Consolas, monospace';
   ctx.textAlign = 'center';
   ctx.fillText(agent.status.toUpperCase(), w - 66, 31);
@@ -633,37 +633,37 @@ function renderMonitorCanvas(
   ctx.font = '700 13px "JetBrains Mono", Consolas, monospace';
   ctx.fillText('ACTIVE TASK', 16, 78);
 
-  ctx.fillStyle = '#e2e8f0';
+  ctx.fillStyle = '#eef2f8';
   ctx.font = '600 16px "JetBrains Mono", Consolas, monospace';
   const taskText = agent.current_task.trim() || (agent.status === 'idle' ? 'Standby in villa atrium lounge' : 'Processing queued orders...');
   wrapTextLines(ctx, taskText, w - 32, 3).forEach((line, idx) => {
     ctx.fillText(line, 16, 100 + idx * 21);
   });
 
-  ctx.fillStyle = '#64748b';
+  ctx.fillStyle = '#7e8aa0';
   ctx.font = '700 12px "JetBrains Mono", Consolas, monospace';
   ctx.fillText('LATEST LOG', 16, 174);
-  ctx.fillStyle = '#94a3b8';
+  ctx.fillStyle = '#a9b4c6';
   ctx.font = '500 13px "JetBrains Mono", Consolas, monospace';
   wrapTextLines(ctx, latestLog || 'Telemetry stream connected', w - 32, 2).forEach((line, idx) => {
     ctx.fillText(line, 16, 193 + idx * 18);
   });
 
-  ctx.fillStyle = '#111a26';
+  ctx.fillStyle = '#101c31';
   ctx.fillRect(16, 234, w - 32, 38);
   if (agent.status === 'working') {
     const progress = ((tick * 11) % 100) / 100;
-    ctx.fillStyle = 'rgba(212, 175, 55, 0.25)';
+    ctx.fillStyle = 'rgba(212, 168, 83, 0.28)';
     ctx.fillRect(22, 242, (w - 44) * progress, 8);
-    ctx.fillStyle = '#5ee4c3';
+    ctx.fillStyle = '#4cc9e0';
     ctx.font = '600 12px "JetBrains Mono", Consolas, monospace';
     ctx.fillText(`> executing pipeline${'.'.repeat((tick % 4) + 1)}`, 24, 265);
   } else if (agent.status === 'error') {
-    ctx.fillStyle = '#fca5a5';
+    ctx.fillStyle = '#f5a6b3';
     ctx.font = '700 12px "JetBrains Mono", Consolas, monospace';
     ctx.fillText('> ATTENTION REQUIRED · CHECK AGENT CHAT', 24, 258);
   } else {
-    ctx.fillStyle = '#64748b';
+    ctx.fillStyle = '#7e8aa0';
     ctx.font = '600 12px "JetBrains Mono", Consolas, monospace';
     ctx.fillText(agent.status === 'done' ? '> TASK COMPLETED' : '> READY FOR ASSIGNMENT', 24, 258);
   }
@@ -887,8 +887,8 @@ export default function DigitalOffice3D({
     const colliders: ColliderBox[] = [];
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#090b10');
-    scene.fog = new THREE.Fog('#090b10', 42, 86);
+    scene.background = new THREE.Color('#050a14');
+    scene.fog = new THREE.Fog('#050a14', 42, 86);
 
     const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 95);
 
@@ -951,7 +951,7 @@ export default function DigitalOffice3D({
       canvasDomRef.current = renderer.domElement;
 
       // Global & Room Lighting
-      scene.add(new THREE.HemisphereLight('#ece1cc', '#12151e', 1.55));
+      scene.add(new THREE.HemisphereLight('#ece1cc', '#0a1322', 1.55));
       const keyLight = new THREE.DirectionalLight('#fff0d2', 1.9);
       keyLight.position.set(-7, 15, 9);
       keyLight.castShadow = true;
@@ -992,7 +992,7 @@ export default function DigitalOffice3D({
       scene.add(floor);
 
       // Subtle Promenade runner strip leading past every doorway
-      const runnerMat = makeMaterial('#17140d', { roughness: 0.8 });
+      const runnerMat = makeMaterial('#131722', { roughness: 0.8 });
       const runner = new THREE.Mesh(new THREE.PlaneGeometry(36.5, 3.2), runnerMat);
       runner.rotation.x = -Math.PI / 2;
       runner.position.set(0, 0.008, 0);
@@ -1001,19 +1001,19 @@ export default function DigitalOffice3D({
 
       const ceiling = new THREE.Mesh(
         new THREE.PlaneGeometry(ROOM_HALF_W * 2, ROOM_HALF_D * 2),
-        makeMaterial('#10131a', { roughness: 0.9 }),
+        makeMaterial('#0a1322', { roughness: 0.9 }),
       );
       ceiling.rotation.x = Math.PI / 2;
       ceiling.position.y = WALL_HEIGHT;
       scene.add(ceiling);
 
       // Architectural Materials
-      const wallMat = makeMaterial('#1b1f29', { roughness: 0.85 });
+      const wallMat = makeMaterial('#101c31', { roughness: 0.85 });
       const walnutMat = makeMaterial('#3a281c', { roughness: 0.7 });
-      const goldMat = makeMaterial('#c8a644', { metalness: 0.78, roughness: 0.26 });
+      const goldMat = makeMaterial('#d4a853', { metalness: 0.78, roughness: 0.26 });
       const roseGoldMat = makeMaterial('#d99b82', { metalness: 0.72, roughness: 0.28 });
       const glassMat = new THREE.MeshPhysicalMaterial({
-        color: '#93c5e0',
+        color: '#7cc6de',
         transparent: true,
         opacity: 0.18,
         roughness: 0.08,
@@ -1107,15 +1107,15 @@ export default function DigitalOffice3D({
       // North row South-facing wall (Z = -2.4)
       addPartitionSegment(-19.5, -12.8, -2.52, -2.28, true); // CEO left of door
       addPartitionSegment(-9.8, -7.5, -2.52, -2.28, true); // CEO right of door
-      addDoorwayPortal(-11.3, -2.4, 3.0, 'CEO & Co-Founder Suite', 'MAHMOUD & AMIRA', '#d4af37');
+      addDoorwayPortal(-11.3, -2.4, 3.0, 'CEO & Co-Founder Suite', 'MAHMOUD & AMIRA', '#d4a853');
 
       addPartitionSegment(-7.5, -2.5, -2.52, -2.28, true); // Eng left of door
       addPartitionSegment(0.5, 5.5, -2.52, -2.28, true); // Eng right of door
-      addDoorwayPortal(-1.0, -2.4, 3.0, 'Engineering & UI Room', 'APP · UI/3D · AI SCOUT', '#8b5cf6');
+      addDoorwayPortal(-1.0, -2.4, 3.0, 'Engineering & UI Room', 'APP · UI/3D · AI SCOUT', '#a595f5');
 
       addPartitionSegment(5.5, 11.0, -2.52, -2.28, true); // Growth left of door
       addPartitionSegment(14.0, 19.5, -2.52, -2.28, true); // Growth right of door
-      addDoorwayPortal(12.5, -2.4, 3.0, 'Growth & Sales Room', 'LEADGEN · SALES · CLOSER', '#10b981');
+      addDoorwayPortal(12.5, -2.4, 3.0, 'Growth & Sales Room', 'LEADGEN · SALES · CLOSER', '#3fcf9e');
 
       // North row dividers (X = -7.5 and X = +5.5)
       addPartitionSegment(-7.62, -7.38, -12.5, -2.4, false);
@@ -1124,38 +1124,38 @@ export default function DigitalOffice3D({
       // South row North-facing wall (Z = +2.4)
       addPartitionSegment(-19.5, -14.3, 2.28, 2.52, true); // Ops left of door
       addPartitionSegment(-11.3, -6.5, 2.28, 2.52, true); // Ops right of door
-      addDoorwayPortal(-12.8, 2.4, 3.0, 'Ops & Security Room', 'SECOPS · LOCATOR', '#38b2ac');
+      addDoorwayPortal(-12.8, 2.4, 3.0, 'Ops & Security Room', 'SECOPS · LOCATOR', '#4cc9e0');
 
       addPartitionSegment(6.5, 11.5, 2.28, 2.52, true); // Finance left of door
       addPartitionSegment(14.5, 19.5, 2.28, 2.52, true); // Finance right of door
-      addDoorwayPortal(13.0, 2.4, 3.0, 'Finance & Pricing Room', 'PRICING & WHOLESALE', '#ec4899');
+      addDoorwayPortal(13.0, 2.4, 3.0, 'Finance & Pricing Room', 'PRICING & WHOLESALE', '#f07a8e');
 
       // South row dividers leaving central Atrium Lounge open to Promenade
       addPartitionSegment(-6.62, -6.38, 2.4, 12.5, false);
       addPartitionSegment(6.38, 6.62, 2.4, 12.5, false);
 
       // Atrium Lounge floating header sign
-      const atriumSign = makeRoomSign('Executive Atrium', 'LOUNGE & ESPRESSO BAR', '#d4af37', 3.4);
+      const atriumSign = makeRoomSign('Executive Atrium', 'LOUNGE & ESPRESSO BAR', '#d4a853', 3.4);
       atriumSign.position.set(0, 3.85, 2.4);
       scene.add(atriumSign);
 
       // Shared Desk & Character Materials
       const shared = {
-        deskTop: makeMaterial('#222630', { roughness: 0.4, metalness: 0.18 }),
+        deskTop: makeMaterial('#16243d', { roughness: 0.4, metalness: 0.18 }),
         deskTrim: goldMat,
-        leg: makeMaterial('#161920', { roughness: 0.48, metalness: 0.35 }),
-        monitorBody: makeMaterial('#11141c', { roughness: 0.36, metalness: 0.24 }),
+        leg: makeMaterial('#0e1726', { roughness: 0.48, metalness: 0.35 }),
+        monitorBody: makeMaterial('#0a1322', { roughness: 0.36, metalness: 0.24 }),
         keyboard: makeMaterial('#8c7442', { roughness: 0.36, metalness: 0.5 }),
-        chair: makeMaterial('#1d2029', { roughness: 0.62 }),
-        suit: makeMaterial('#171a23', { roughness: 0.55, metalness: 0.08 }),
-        shirt: makeMaterial('#f1f5f9', { roughness: 0.78 }),
-        shoe: makeMaterial('#0f1116', { roughness: 0.45, metalness: 0.15 }),
+        chair: makeMaterial('#142033', { roughness: 0.62 }),
+        suit: makeMaterial('#0f1728', { roughness: 0.55, metalness: 0.08 }),
+        shirt: makeMaterial('#eef2f8', { roughness: 0.78 }),
+        shoe: makeMaterial('#080e1a', { roughness: 0.45, metalness: 0.15 }),
       };
 
       const shadowTexture = makeContactShadowTexture();
       const shadowMaterial = new THREE.MeshBasicMaterial({
         map: shadowTexture,
-        color: '#05070b',
+        color: '#050a14',
         transparent: true,
         opacity: 0.7,
         depthWrite: false,
@@ -1166,7 +1166,7 @@ export default function DigitalOffice3D({
       // ============================================================
       const suiteRug = new THREE.Mesh(
         new THREE.PlaneGeometry(9.6, 7.6),
-        makeMaterial('#1a140c', { roughness: 0.92 }),
+        makeMaterial('#141926', { roughness: 0.92 }),
       );
       suiteRug.rotation.x = -Math.PI / 2;
       suiteRug.position.set(-13.8, 0.01, -7.2);
@@ -1197,14 +1197,14 @@ export default function DigitalOffice3D({
       [-1.2, 1.2].forEach((mx) => {
         addBox(ceoDesk, [mx, 0.86, 0.06], [0.58, 0.03, 0.36], shared.monitorBody);
         addBox(ceoDesk, [mx, 1.02, 0.24], [0.58, 0.34, 0.03], shared.monitorBody);
-        addBox(ceoDesk, [mx, 1.02, 0.258], [0.52, 0.28, 0.008], makeMaterial('#0f1b2b', { emissive: mx < 0 ? '#d4af37' : '#e6b39a', emissiveIntensity: 0.25 }), false, false);
+        addBox(ceoDesk, [mx, 1.02, 0.258], [0.52, 0.28, 0.008], makeMaterial('#0a1322', { emissive: mx < 0 ? '#d4a853' : '#e6b39a', emissiveIntensity: 0.25 }), false, false);
       });
       // Gold executive desk lamp
       addBox(ceoDesk, [0, 0.86, 0.15], [0.22, 0.04, 0.22], goldMat, false, false);
       addBox(ceoDesk, [0, 1.08, 0.15], [0.04, 0.42, 0.04], goldMat, false, false);
       const ceoLampShade = new THREE.Mesh(
         new THREE.CylinderGeometry(0.11, 0.22, 0.16, 12),
-        makeMaterial('#d4af37', { emissive: '#ffcf70', emissiveIntensity: 0.5 }),
+        makeMaterial('#d4a853', { emissive: '#ffcf70', emissiveIntensity: 0.5 }),
       );
       ceoLampShade.position.set(0, 1.28, 0.15);
       ceoDesk.add(ceoLampShade);
@@ -1226,8 +1226,8 @@ export default function DigitalOffice3D({
       // Executive Character 1: Mahmoud (CEO & Founder) — dark obsidian suit with gold tie & lapel
       const mahmoudRig = createSuitedHuman(
         true,
-        makeMaterial('#10131a', { roughness: 0.46, metalness: 0.12 }),
-        makeMaterial('#f8fafc', { roughness: 0.72 }),
+        makeMaterial('#0a1322', { roughness: 0.46, metalness: 0.12 }),
+        makeMaterial('#eef2f8', { roughness: 0.72 }),
         goldMat,
         makeMaterial('#d9a47e', { roughness: 0.58 }),
         makeMaterial('#181414', { roughness: 0.72 }),
@@ -1238,7 +1238,7 @@ export default function DigitalOffice3D({
       mahmoudRig.group.position.set(-14.7, 0, -9.55);
       mahmoudRig.group.rotation.y = Math.PI; // facing +Z toward doorway visitors
       scene.add(mahmoudRig.group);
-      const mahmoudPlaque = makePlaque('MAHMOUD · CEO & FOUNDER', '#d4af37', 2.45);
+      const mahmoudPlaque = makePlaque('MAHMOUD · CEO & FOUNDER', '#d4a853', 2.45);
       mahmoudPlaque.position.set(-14.7, 2.22, -9.55);
       scene.add(mahmoudPlaque);
 
@@ -1332,7 +1332,7 @@ export default function DigitalOffice3D({
         addBox(sideMonitor, [0, 0, 0], [0.72, 0.54, 0.05], shared.monitorBody);
         const sideScreen = new THREE.Mesh(
           new THREE.PlaneGeometry(0.66, 0.46),
-          makeMaterial('#0d1a24', { emissive: accent, emissiveIntensity: 0.28 }),
+          makeMaterial('#0a1322', { emissive: accent, emissiveIntensity: 0.28 }),
         );
         sideScreen.position.set(0, 0, 0.028);
         sideMonitor.add(sideScreen);
@@ -1345,7 +1345,7 @@ export default function DigitalOffice3D({
         addBox(desk, [-0.98, 1.02, -0.26], [0.04, 0.36, 0.04], shared.leg, false, false);
         const lampShade = new THREE.Mesh(
           new THREE.CylinderGeometry(0.07, 0.16, 0.14, 10),
-          makeMaterial('#d4af37', { emissive: '#ffcb77', emissiveIntensity: 0.3 }),
+          makeMaterial('#d4a853', { emissive: '#ffcb77', emissiveIntensity: 0.3 }),
         );
         lampShade.position.set(-0.98, 1.2, -0.26);
         desk.add(lampShade);
@@ -1371,7 +1371,7 @@ export default function DigitalOffice3D({
 
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(1.32, 1.44, 48),
-          new THREE.MeshBasicMaterial({ color: '#d4af37', side: THREE.DoubleSide, transparent: true, opacity: 0.65 }),
+          new THREE.MeshBasicMaterial({ color: '#d4a853', side: THREE.DoubleSide, transparent: true, opacity: 0.65 }),
         );
         ring.rotation.x = -Math.PI / 2;
         ring.position.set(x, 0.016, z + (facing === 0 ? 0.2 : -0.2));
@@ -1431,13 +1431,13 @@ export default function DigitalOffice3D({
       colliders.push({ minX: 14.9, maxX: 17.5, minZ: 6.7, maxZ: 8.1 });
 
       // Central Villa Atrium Lounge Sofa, Coffee Table & Espresso Bar
-      const loungeMat = makeMaterial('#242936', { roughness: 0.7 });
-      const cushionMat = makeMaterial('#343c4d', { roughness: 0.75 });
+      const loungeMat = makeMaterial('#16243d', { roughness: 0.7 });
+      const cushionMat = makeMaterial('#233452', { roughness: 0.75 });
       addBox(scene, [0, 0.35, 9.6], [4.8, 0.52, 1.1], loungeMat);
       addBox(scene, [0, 0.78, 10.05], [4.8, 0.56, 0.24], cushionMat);
       addBox(scene, [-2.28, 0.62, 9.6], [0.24, 0.52, 1.1], cushionMat);
       addBox(scene, [2.28, 0.62, 9.6], [0.24, 0.52, 1.1], cushionMat);
-      addBox(scene, [0, 0.28, 7.8], [2.4, 0.14, 0.96], makeMaterial('#1c2029', { roughness: 0.3, metalness: 0.3 }));
+      addBox(scene, [0, 0.28, 7.8], [2.4, 0.14, 0.96], makeMaterial('#101c31', { roughness: 0.3, metalness: 0.3 }));
       addBox(scene, [0, 0.355, 7.8], [2.28, 0.02, 0.84], goldMat, false, false);
       colliders.push({ minX: -2.6, maxX: 2.6, minZ: 7.2, maxZ: 10.3 });
 
@@ -1446,7 +1446,7 @@ export default function DigitalOffice3D({
       scene.add(coffeeBar);
       addBox(coffeeBar, [0, 0.55, 0], [2.2, 1.1, 0.92], walnutMat);
       addBox(coffeeBar, [0, 1.12, 0], [2.26, 0.06, 0.98], shared.deskTop);
-      addBox(coffeeBar, [-0.35, 1.38, -0.1], [0.6, 0.46, 0.38], makeMaterial('#181c24', { metalness: 0.5 }));
+      addBox(coffeeBar, [-0.35, 1.38, -0.1], [0.6, 0.46, 0.38], makeMaterial('#0e1726', { metalness: 0.5 }));
       addBox(coffeeBar, [0.48, 1.24, 0.08], [0.28, 0.2, 0.24], goldMat);
       colliders.push({ minX: 3.3, maxX: 5.7, minZ: 10.2, maxZ: 11.6 });
 
@@ -1811,12 +1811,12 @@ export default function DigitalOffice3D({
           }
 
           const statusColor = agent.status === 'error'
-            ? '#ef4444'
+            ? '#f07a8e'
             : agent.status === 'done'
-              ? '#34d399'
+              ? '#3fcf9e'
               : agent.status === 'working'
-                ? '#d4af37'
-                : '#475569';
+                ? '#d4a853'
+                : '#7e8aa0';
           lamp.color.set(statusColor);
           lamp.intensity = agent.status === 'error'
             ? pulse * 0.85
@@ -1916,7 +1916,7 @@ export default function DigitalOffice3D({
         <div
           className="absolute bottom-3 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2 pointer-events-none"
         >
-          <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl bg-[#0a0800]/80 backdrop-blur-md border border-white/10 pointer-events-auto">
+          <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl bg-surface-elev/85 backdrop-blur-md border border-border-strong pointer-events-auto">
             {ROOM_VIEW_PRESETS.map((preset) => (
               <button
                 key={preset.id}
@@ -1927,8 +1927,8 @@ export default function DigitalOffice3D({
                 }}
                 className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer ${
                   activeRoomView === preset.id
-                    ? 'bg-amber-500/25 text-amber-300 border border-amber-400/40'
-                    : 'text-slate-300 hover:text-white hover:bg-white/10 border border-transparent'
+                    ? 'bg-brand-gold/20 text-gold-200 border border-brand-gold/40'
+                    : 'text-ink-secondary hover:text-ink hover:bg-surface-elev-3/60 border border-transparent'
                 }`}
               >
                 {preset.label}
@@ -1942,15 +1942,15 @@ export default function DigitalOffice3D({
               }}
               className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer ${
                 activeRoomView === 'agent'
-                  ? 'bg-cyan-500/25 text-cyan-300 border border-cyan-400/40'
-                  : 'text-cyan-200/80 hover:text-white hover:bg-white/10 border border-transparent'
+                  ? 'bg-section-radar/20 text-section-radar border border-section-radar/40'
+                  : 'text-section-radar/85 hover:text-ink hover:bg-surface-elev-3/60 border border-transparent'
               }`}
               title={`Fly camera to ${selectedAgent}`}
             >
               Focus: {selectedAgent.split(' ')[0]}
             </button>
           </div>
-          <span className="hidden sm:inline-block px-2.5 py-1 rounded-lg bg-[#0a0800]/70 border border-white/10 text-[9px] font-mono text-slate-300 pointer-events-none">
+          <span className="hidden sm:inline-block px-2.5 py-1 rounded-lg bg-surface-elev/80 border border-border text-[9px] font-mono text-ink-secondary pointer-events-none">
             Drag: Orbit · Pinch/Scroll: Zoom · Right-Drag / Shift: Pan · Click: Select Agent
           </span>
         </div>

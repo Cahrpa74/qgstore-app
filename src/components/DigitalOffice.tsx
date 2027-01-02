@@ -69,22 +69,22 @@ const INITIAL_AGENTS: AgentState[] = AGENT_NAMES.map((agent_name) => ({
 }));
 
 const AVATARS = [
-  { coat: '#e5a84b', trim: '#ffda82', hair: '#263447', skin: '#f0bd91', accent: '#ffb84d' },
-  { coat: '#58b8a5', trim: '#a3f0d7', hair: '#30304b', skin: '#d99b76', accent: '#5ee4c3' },
-  { coat: '#9a82dd', trim: '#c4b5ff', hair: '#452f33', skin: '#e5b496', accent: '#c2a2ff' },
-  { coat: '#5489c9', trim: '#a8d7ff', hair: '#26364c', skin: '#e8b494', accent: '#75c5ff' },
-  { coat: '#438564', trim: '#c5e28d', hair: '#382d25', skin: '#c98567', accent: '#9bdd84' },
-  { coat: '#bd7045', trim: '#f0c879', hair: '#342934', skin: '#e4ad85', accent: '#ffb46f' },
-  { coat: '#bd8b38', trim: '#f3d37d', hair: '#28242b', skin: '#d99c7d', accent: '#f0c75b' },
-  { coat: '#416d91', trim: '#9ac9da', hair: '#302b31', skin: '#e2ae90', accent: '#7fc7d6' },
-  { coat: '#7a5fa8', trim: '#d2c0f2', hair: '#2b2230', skin: '#dba685', accent: '#b79af0' },
+  { coat: '#d4a853', trim: '#f3e7c6', hair: '#263447', skin: '#f0bd91', accent: '#e0b857' },
+  { coat: '#22b8a6', trim: '#9ce6db', hair: '#30304b', skin: '#d99b76', accent: '#4cc9e0' },
+  { coat: '#8b7be0', trim: '#d2c9fa', hair: '#452f33', skin: '#e5b496', accent: '#a595f5' },
+  { coat: '#4c94cf', trim: '#b8dcf8', hair: '#26364c', skin: '#e8b494', accent: '#5fb3f0' },
+  { coat: '#329f79', trim: '#b2ebd5', hair: '#382d25', skin: '#c98567', accent: '#3fcf9e' },
+  { coat: '#b88442', trim: '#e9d49a', hair: '#342934', skin: '#e4ad85', accent: '#e8b04b' },
+  { coat: '#c4657a', trim: '#f5c6cf', hair: '#28242b', skin: '#d99c7d', accent: '#f07a8e' },
+  { coat: '#3ca8be', trim: '#bcebf4', hair: '#302b31', skin: '#e2ae90', accent: '#4cc9e0' },
+  { coat: '#7d6bc2', trim: '#cfc6f5', hair: '#2b2230', skin: '#dba685', accent: '#a595f5' },
 ];
 
 const STATUS_COLORS: Record<AgentStatus, string> = {
-  idle: '#8fa5a4',
-  working: '#5ee4c3',
-  error: '#ff6b68',
-  done: '#a8e68a',
+  idle: '#7e8aa0',
+  working: '#22b8a6',
+  error: '#f07a8e',
+  done: '#3fcf9e',
 };
 
 const AGENT_ROLES: Record<AgentName, string> = {
@@ -324,7 +324,7 @@ function drawVillaRoom(
   doorW: number,
   doorEdge: 'bottom' | 'top' | 'none',
 ) {
-  ctx.fillStyle = 'rgba(13, 18, 26, 0.72)';
+  ctx.fillStyle = 'rgba(10, 19, 34, 0.76)';
   roundedRect(ctx, x, y, w, h, 8);
   ctx.fill();
   ctx.strokeStyle = accent;
@@ -334,14 +334,14 @@ function drawVillaRoom(
 
   // Draw walkable doorway cutout
   if (doorEdge === 'bottom') {
-    ctx.fillStyle = '#19222c';
+    ctx.fillStyle = '#101c31';
     ctx.fillRect(doorX, y + h - 3, doorW, 6);
   } else if (doorEdge === 'top') {
-    ctx.fillStyle = '#19222c';
+    ctx.fillStyle = '#101c31';
     ctx.fillRect(doorX, y - 3, doorW, 6);
   }
 
-  ctx.fillStyle = 'rgba(10, 13, 20, 0.92)';
+  ctx.fillStyle = 'rgba(5, 10, 20, 0.92)';
   ctx.fillRect(x + 12, y + 8, Math.min(w - 24, title.length * 7.5 + 22), 19);
   ctx.fillStyle = accent;
   ctx.font = 'bold 10px monospace';
@@ -350,75 +350,75 @@ function drawVillaRoom(
 
 function drawScene(ctx: CanvasRenderingContext2D, agents: AgentState[], positions: Map<AgentName, { x: number; y: number }>, time: number) {
   ctx.clearRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
-  ctx.fillStyle = '#0d1118';
+  ctx.fillStyle = '#050a14';
   ctx.fillRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
 
   const floor = ctx.createLinearGradient(0, 55, 0, SCENE_HEIGHT);
-  floor.addColorStop(0, '#181f29');
-  floor.addColorStop(1, '#121821');
+  floor.addColorStop(0, '#101c31');
+  floor.addColorStop(1, '#0a1322');
   ctx.fillStyle = floor;
   ctx.fillRect(0, 55, SCENE_WIDTH, SCENE_HEIGHT - 55);
 
   // Header bar
-  ctx.fillStyle = '#0a0d12';
+  ctx.fillStyle = '#050a14';
   ctx.fillRect(0, 0, SCENE_WIDTH, 56);
-  ctx.fillStyle = '#d4af37';
+  ctx.fillStyle = '#d4a853';
   ctx.fillRect(0, 54, SCENE_WIDTH, 2);
-  ctx.fillStyle = '#5ee4c3';
+  ctx.fillStyle = '#22b8a6';
   ctx.fillRect(34, 25, 5, 5);
   ctx.font = 'bold 12px monospace';
-  ctx.fillStyle = '#f3d37d';
+  ctx.fillStyle = '#e9d49a';
   ctx.fillText('QGSTORE · EXECUTIVE VILLA FLOORPLAN', 48, 30);
   ctx.font = '10px monospace';
-  ctx.fillStyle = '#8b95a5';
+  ctx.fillStyle = '#a9b4c6';
   ctx.textAlign = 'right';
   ctx.fillText('CEO SUITE · 4 SPECIALIST ROOMS · 9 AGENTS', SCENE_WIDTH - 34, 30);
   ctx.textAlign = 'left';
 
   // Grand Promenade runner (walkable East-West corridor)
-  ctx.fillStyle = 'rgba(212, 175, 55, 0.05)';
+  ctx.fillStyle = 'rgba(212, 168, 83, 0.06)';
   ctx.fillRect(36, 304, SCENE_WIDTH - 72, 92);
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.2)';
+  ctx.strokeStyle = 'rgba(212, 168, 83, 0.24)';
   ctx.setLineDash([8, 8]);
   ctx.strokeRect(36, 304, SCENE_WIDTH - 72, 92);
   ctx.setLineDash([]);
-  ctx.fillStyle = 'rgba(212, 175, 55, 0.55)';
+  ctx.fillStyle = 'rgba(224, 192, 116, 0.68)';
   ctx.font = 'bold 9px monospace';
   ctx.textAlign = 'center';
   ctx.fillText('GRAND PROMENADE · WALKABLE ACCESS TO ALL ROOMS', SCENE_WIDTH / 2, 353);
   ctx.textAlign = 'left';
 
   // Partitioned Villa Rooms (North Wing)
-  drawVillaRoom(ctx, 36, 70, 470, 232, 'CEO & CO-FOUNDER SUITE', 'rgba(212, 175, 55, 0.72)', 226, 90, 'bottom');
-  drawVillaRoom(ctx, 526, 70, 548, 232, 'ENGINEERING & UI ROOM', 'rgba(139, 92, 246, 0.62)', 755, 90, 'bottom');
-  drawVillaRoom(ctx, 1094, 70, 470, 232, 'GROWTH & SALES ROOM', 'rgba(16, 185, 129, 0.62)', 1285, 90, 'bottom');
+  drawVillaRoom(ctx, 36, 70, 470, 232, 'CEO & CO-FOUNDER SUITE', 'rgba(212, 168, 83, 0.78)', 226, 90, 'bottom');
+  drawVillaRoom(ctx, 526, 70, 548, 232, 'ENGINEERING & UI ROOM', 'rgba(165, 149, 245, 0.68)', 755, 90, 'bottom');
+  drawVillaRoom(ctx, 1094, 70, 470, 232, 'GROWTH & SALES ROOM', 'rgba(63, 207, 158, 0.68)', 1285, 90, 'bottom');
 
   // Partitioned Villa Rooms (South Wing)
-  drawVillaRoom(ctx, 36, 400, 470, 294, 'OPS & SECURITY ROOM', 'rgba(56, 178, 172, 0.62)', 226, 90, 'top');
-  drawVillaRoom(ctx, 526, 400, 548, 294, 'EXECUTIVE ATRIUM LOUNGE', 'rgba(212, 175, 55, 0.38)', 0, 0, 'none');
-  drawVillaRoom(ctx, 1094, 400, 470, 294, 'FINANCE & PRICING ROOM', 'rgba(236, 72, 153, 0.62)', 1285, 90, 'top');
+  drawVillaRoom(ctx, 36, 400, 470, 294, 'OPS & SECURITY ROOM', 'rgba(76, 201, 224, 0.68)', 226, 90, 'top');
+  drawVillaRoom(ctx, 526, 400, 548, 294, 'EXECUTIVE ATRIUM LOUNGE', 'rgba(212, 168, 83, 0.42)', 0, 0, 'none');
+  drawVillaRoom(ctx, 1094, 400, 470, 294, 'FINANCE & PRICING ROOM', 'rgba(240, 122, 142, 0.68)', 1285, 90, 'top');
 
   // CEO Suite Dual Desk + Mahmoud & Amira
   ctx.fillStyle = '#2d2016';
   roundedRect(ctx, 130, 148, 270, 74, 8);
   ctx.fill();
-  ctx.strokeStyle = '#d4af37';
+  ctx.strokeStyle = '#d4a853';
   ctx.lineWidth = 2;
   roundedRect(ctx, 130, 148, 270, 74, 8);
   ctx.stroke();
   // Front gold nameplate
-  ctx.fillStyle = '#0e0b06';
+  ctx.fillStyle = '#050a14';
   ctx.fillRect(160, 200, 210, 18);
-  ctx.fillStyle = '#f5d77f';
+  ctx.fillStyle = '#f3e7c6';
   ctx.font = 'bold 8px monospace';
   ctx.textAlign = 'center';
   ctx.fillText('MAHMOUD (CEO) · AMIRA (CO-FOUNDER)', 265, 212);
   ctx.textAlign = 'left';
 
-  // Mahmoud avatar (obsidian suit + gold tie)
-  ctx.fillStyle = '#12151d';
+  // Mahmoud avatar (deep navy suit + gold tie)
+  ctx.fillStyle = '#0a1322';
   ctx.fillRect(194, 114, 24, 26);
-  ctx.fillStyle = '#d4af37';
+  ctx.fillStyle = '#d4a853';
   ctx.fillRect(204, 116, 4, 18);
   ctx.fillStyle = '#d9a47e';
   ctx.fillRect(198, 98, 16, 16);
@@ -426,7 +426,7 @@ function drawScene(ctx: CanvasRenderingContext2D, agents: AgentState[], position
   ctx.fillRect(197, 94, 18, 6);
 
   // Amira avatar (deep-plum blazer + rose-gold accent)
-  ctx.fillStyle = '#2a1d35';
+  ctx.fillStyle = '#251d36';
   ctx.fillRect(310, 114, 24, 26);
   ctx.fillStyle = '#e6b39a';
   ctx.fillRect(320, 116, 4, 18);
@@ -443,10 +443,10 @@ function drawScene(ctx: CanvasRenderingContext2D, agents: AgentState[], position
   ctx.fill();
 
   // Atrium sofa & coffee bar
-  ctx.fillStyle = '#2c3442';
+  ctx.fillStyle = '#16243d';
   roundedRect(ctx, 680, 608, 220, 44, 8);
   ctx.fill();
-  ctx.fillStyle = '#d4af37';
+  ctx.fillStyle = '#d4a853';
   ctx.fillRect(720, 578, 140, 16);
   ctx.fillStyle = '#3a281c';
   roundedRect(ctx, 975, 594, 72, 68, 6);
@@ -464,36 +464,36 @@ function drawScene(ctx: CanvasRenderingContext2D, agents: AgentState[], position
     const pulse = 0.45 + (Math.sin(time / 190) + 1) * 0.2;
 
     if (error) {
-      ctx.strokeStyle = `rgba(255, 91, 94, ${pulse})`;
+      ctx.strokeStyle = `rgba(240, 122, 142, ${pulse})`;
       ctx.lineWidth = 2;
       roundedRect(ctx, x - 74, y + 6, 148, 90, 8);
       ctx.stroke();
     }
 
-    ctx.fillStyle = '#252d39';
+    ctx.fillStyle = '#16243d';
     roundedRect(ctx, x - 68, y + 10, 136, 82, 6);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(212, 175, 55, 0.35)';
+    ctx.strokeStyle = 'rgba(212, 168, 83, 0.34)';
     ctx.lineWidth = 1;
     roundedRect(ctx, x - 68, y + 10, 136, 82, 6);
     ctx.stroke();
 
-    ctx.fillStyle = error ? '#6d3034' : working ? '#0e463f' : '#1b2430';
+    ctx.fillStyle = error ? '#4f212b' : working ? '#0d3b38' : '#101c31';
     roundedRect(ctx, x - 34, y + 18, 68, 36, 4);
     ctx.fill();
     if (working) {
-      ctx.fillStyle = error ? '#ff8b79' : '#7bffdc';
+      ctx.fillStyle = error ? '#f07a8e' : '#3fcf9e';
       ctx.fillRect(x - 26, y + 26, 22, 2);
       ctx.fillRect(x - 26, y + 34, 46, 2);
       ctx.fillRect(x - 26, y + 42, 34, 2);
     }
 
-    ctx.fillStyle = '#6f7c84';
+    ctx.fillStyle = '#6f7f96';
     ctx.fillRect(x - 28, y + 64, 56, 12);
 
-    ctx.fillStyle = '#0d121a';
+    ctx.fillStyle = '#050a14';
     ctx.fillRect(x - 68, y - 10, 136, 17);
-    ctx.fillStyle = '#e2e8f0';
+    ctx.fillStyle = '#eef2f8';
     ctx.font = 'bold 9px monospace';
     ctx.textAlign = 'center';
     const shortName = agent.agent_name.length > 18 ? `${agent.agent_name.slice(0, 17)}…` : agent.agent_name;
@@ -509,7 +509,7 @@ function drawScene(ctx: CanvasRenderingContext2D, agents: AgentState[], position
     const x = current.x;
     const y = current.y + bob;
 
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
     ctx.beginPath();
     ctx.ellipse(x, y + 2, 13, 5, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -518,44 +518,44 @@ function drawScene(ctx: CanvasRenderingContext2D, agents: AgentState[], position
     ctx.fillRect(x - 9, y - 24, 18, 19);
     ctx.fillStyle = palette.trim;
     ctx.fillRect(x - 2, y - 23, 4, 13);
-    ctx.fillStyle = '#2c3440';
+    ctx.fillStyle = '#1e2a3d';
     ctx.fillRect(x - 7, y - 6, 5, 7);
     ctx.fillRect(x + 2, y - 6, 5, 7);
     ctx.fillStyle = palette.skin;
     ctx.fillRect(x - 7, y - 39, 14, 14);
     ctx.fillStyle = palette.hair;
     ctx.fillRect(x - 8, y - 43, 16, 6);
-    ctx.fillStyle = '#1d2630';
+    ctx.fillStyle = '#0a1322';
     ctx.fillRect(x - 4, y - 32, 2, 2);
     ctx.fillRect(x + 2, y - 32, 2, 2);
 
     if (agent.status === 'working') {
-      ctx.fillStyle = '#0d1c20';
+      ctx.fillStyle = '#0b282b';
       roundedRect(ctx, x - 34, y - 62, 68, 16, 4);
       ctx.fill();
-      ctx.fillStyle = '#69ecc7';
+      ctx.fillStyle = '#4cc9e0';
       ctx.font = 'bold 8px monospace';
       ctx.textAlign = 'center';
       ctx.fillText('WORKING', x, y - 51);
       ctx.textAlign = 'left';
     } else if (agent.status === 'error') {
-      ctx.fillStyle = '#461d24';
+      ctx.fillStyle = '#421822';
       ctx.beginPath();
       ctx.arc(x, y - 54, 9, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#ff7772';
+      ctx.strokeStyle = '#f07a8e';
       ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.fillStyle = '#fff0e9';
+      ctx.fillStyle = '#fbecef';
       ctx.font = 'bold 12px monospace';
       ctx.textAlign = 'center';
       ctx.fillText('!', x, y - 50);
       ctx.textAlign = 'left';
     } else if (agent.status === 'done') {
-      ctx.fillStyle = '#203b2c';
+      ctx.fillStyle = '#12362a';
       roundedRect(ctx, x - 14, y - 62, 28, 16, 5);
       ctx.fill();
-      ctx.fillStyle = '#b3ee8d';
+      ctx.fillStyle = '#3fcf9e';
       ctx.font = 'bold 8px monospace';
       ctx.textAlign = 'center';
       ctx.fillText('OK', x, y - 51);

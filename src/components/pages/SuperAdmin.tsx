@@ -116,8 +116,8 @@ function AgentToolPermissionsPanel() {
     <div className="glass-panel p-4">
       <div className="flex items-center justify-between mb-3 gap-3">
         <div>
-          <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-white">Agent Tool Permissions</h3>
-          <p className="text-[9px] text-slate-500 font-mono mt-1">
+          <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-ink">Agent Tool Permissions</h3>
+          <p className="text-[9px] text-ink-muted font-mono mt-1">
             Default is no access. Write actions always require your approval in chat.
             {storage ? ` Storage: ${storage === 'supabase' ? 'Supabase' : 'server file / memory (run supabase_agent_permissions.sql for persistence)'}.` : ''}
           </p>
@@ -126,27 +126,27 @@ function AgentToolPermissionsPanel() {
           type="button"
           onClick={save}
           disabled={busy}
-          className="px-3 py-2 bg-gold-500 hover:bg-gold-400 text-black font-mono font-bold text-[11px] uppercase tracking-tighter rounded-lg disabled:opacity-50 shrink-0"
+          className="px-3 py-2 bg-gold-500 hover:bg-gold-400 text-surface font-mono font-bold text-[11px] uppercase tracking-tighter rounded-lg disabled:opacity-50 shrink-0"
         >
           {busy ? 'Saving…' : 'Save'}
         </button>
       </div>
-      {err && <p className="text-[10px] text-red-400 font-mono mb-2">{err}</p>}
-      {msg && <p className="text-[10px] text-emerald-400 font-mono mb-2">{msg}</p>}
+      {err && <p className="text-[10px] text-danger font-mono mb-2">{err}</p>}
+      {msg && <p className="text-[10px] text-success font-mono mb-2">{msg}</p>}
       <div
         tabIndex={0}
         role="region"
         aria-label="Agent Tool Permissions Matrix"
-        className="overflow-x-auto rounded-lg border border-white/5"
+        className="overflow-x-auto rounded-lg border border-border"
       >
         <table className="w-full text-left border-separate border-spacing-0 min-w-[820px]">
-          <thead className="bg-[#0b0904]">
+          <thead className="bg-surface-elev">
             <tr>
-              <th className="sticky left-0 z-10 bg-[#0b0904] text-[9px] text-slate-400 font-mono uppercase tracking-widest py-2.5 px-3 border-b border-white/10">
+              <th className="sticky left-0 z-10 bg-surface-elev text-[9px] text-ink-secondary font-mono uppercase tracking-widest py-2.5 px-3 border-b border-border">
                 Agent ({agents.length})
               </th>
               {scopes.map((s) => (
-                <th key={s} className="text-[9px] text-slate-300 font-mono uppercase tracking-wider py-2.5 px-2 text-center border-b border-white/10 whitespace-nowrap">
+                <th key={s} className="text-[9px] text-ink-secondary font-mono uppercase tracking-wider py-2.5 px-2 text-center border-b border-border whitespace-nowrap">
                   {SCOPE_LABELS[s] ?? s}
                 </th>
               ))}
@@ -154,12 +154,12 @@ function AgentToolPermissionsPanel() {
           </thead>
           <tbody>
             {agents.map((agent) => (
-              <tr key={agent} className="hover:bg-white/[0.03] transition-colors">
-                <th className="sticky left-0 z-10 bg-[#0f0c05] py-2.5 px-3 text-[11px] text-white font-mono font-semibold border-b border-white/5 whitespace-nowrap">
+              <tr key={agent} className="hover:bg-surface-elev-2/40 transition-colors">
+                <th className="sticky left-0 z-10 bg-surface-elev-2 py-2.5 px-3 text-[11px] text-ink font-mono font-semibold border-b border-border whitespace-nowrap">
                   {agent}
                 </th>
                 {scopes.map((s) => (
-                  <td key={s} className="py-2.5 px-2 text-center border-b border-white/5">
+                  <td key={s} className="py-2.5 px-2 text-center border-b border-border">
                     <input
                       type="checkbox"
                       checked={(perms[agent] ?? []).includes(s)}
@@ -277,43 +277,43 @@ function LiveTeamActivityPanel() {
     <div className="glass-panel p-4 space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-white flex items-center gap-2">
-            <Activity className="w-3.5 h-3.5 text-emerald-400" />
+          <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-ink flex items-center gap-2">
+            <Activity className="w-3.5 h-3.5 text-success" />
             Live Team Activity &amp; Consent-Based Support
           </h3>
-          <p className="text-[9px] text-slate-400 font-mono mt-1">
+          <p className="text-[9px] text-ink-secondary font-mono mt-1">
             Tracks online workspace status and in-app actions. Screen viewing is strictly consent-based: users must click &quot;Share Screen&quot; in the top bar.
           </p>
         </div>
         <button
           type="button"
           onClick={() => void loadActivity()}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 text-[10px] font-mono text-slate-200 hover:border-gold-400/40 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-surface-elev-2/50 text-[10px] font-mono text-ink-secondary hover:border-border-hover hover:text-ink cursor-pointer"
         >
           <RefreshCw className={cn('w-3 h-3', loading && 'animate-spin')} /> Refresh
         </button>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="rounded-xl border border-white/10 bg-black/30 p-3 space-y-2">
-          <div className="text-[9px] font-mono uppercase tracking-widest text-slate-400">
+        <div className="rounded-xl border border-border bg-surface/50 p-3 space-y-2">
+          <div className="text-[9px] font-mono uppercase tracking-widest text-ink-secondary">
             Active Sessions ({presenceUsers.filter((u) => u.online).length} online)
           </div>
           {presenceUsers.length === 0 ? (
-            <p className="text-[10px] text-slate-500 font-mono italic py-3">No active session pings yet.</p>
+            <p className="text-[10px] text-ink-muted font-mono italic py-3">No active session pings yet.</p>
           ) : (
             <div className="space-y-2 max-h-56 overflow-y-auto custom-scrollbar pr-1">
               {presenceUsers.map((u) => (
-                <div key={u.userId} className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-white/[0.03] border border-white/5">
+                <div key={u.userId} className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-surface-elev-2/40 border border-border">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className={cn('w-2 h-2 rounded-full shrink-0', u.online ? 'bg-emerald-400' : 'bg-slate-600')} />
-                      <span className="text-[11px] font-mono font-bold text-white truncate">{u.name}</span>
-                      <span className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[8px] font-mono uppercase text-gold-300">
+                      <span className={cn('w-2 h-2 rounded-full shrink-0', u.online ? 'bg-success' : 'bg-ink-muted')} />
+                      <span className="text-[11px] font-mono font-bold text-ink truncate">{u.name}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-surface-elev-2 border border-border text-[8px] font-mono uppercase text-gold-300">
                         {u.activeSection}
                       </span>
                     </div>
-                    <div className="text-[9px] text-slate-400 font-mono mt-0.5 truncate">
+                    <div className="text-[9px] text-ink-secondary font-mono mt-0.5 truncate">
                       {u.lastAction} · {relativeTime(u.lastSeenAt)}
                     </div>
                   </div>
@@ -321,7 +321,7 @@ function LiveTeamActivityPanel() {
                     <button
                       type="button"
                       onClick={() => setViewingUser({ userId: u.userId, name: u.name })}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[9px] font-mono font-bold uppercase shrink-0 hover:bg-emerald-500/30 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-success/20 border border-success/40 text-success text-[9px] font-mono font-bold uppercase shrink-0 hover:bg-success/30 cursor-pointer"
                     >
                       <Monitor className="w-3 h-3" /> View Screen
                     </button>
@@ -332,21 +332,21 @@ function LiveTeamActivityPanel() {
           )}
         </div>
 
-        <div className="rounded-xl border border-white/10 bg-black/30 p-3 space-y-2">
-          <div className="text-[9px] font-mono uppercase tracking-widest text-slate-400">
+        <div className="rounded-xl border border-border bg-surface/50 p-3 space-y-2">
+          <div className="text-[9px] font-mono uppercase tracking-widest text-ink-secondary">
             Recent Audit Log ({log.length})
           </div>
           {log.length === 0 ? (
-            <p className="text-[10px] text-slate-500 font-mono italic py-3">No recent activity recorded yet.</p>
+            <p className="text-[10px] text-ink-muted font-mono italic py-3">No recent activity recorded yet.</p>
           ) : (
             <div className="space-y-1.5 max-h-56 overflow-y-auto custom-scrollbar pr-1">
               {log.slice(0, 20).map((item) => (
-                <div key={item.id} className="flex items-start justify-between gap-2 text-[10px] font-mono py-1.5 border-b border-white/5 last:border-0">
+                <div key={item.id} className="flex items-start justify-between gap-2 text-[10px] font-mono py-1.5 border-b border-border last:border-0">
                   <div className="min-w-0">
                     <span className="text-gold-300 font-semibold">{item.name}</span>{' '}
-                    <span className="text-slate-300">{item.action}</span>
+                    <span className="text-ink-secondary">{item.action}</span>
                   </div>
-                  <span className="text-[9px] text-slate-500 shrink-0">{relativeTime(item.timestamp)}</span>
+                  <span className="text-[9px] text-ink-muted shrink-0">{relativeTime(item.timestamp)}</span>
                 </div>
               ))}
             </div>
@@ -356,42 +356,42 @@ function LiveTeamActivityPanel() {
 
       {viewingUser && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-surface/85 backdrop-blur-sm p-4"
           onClick={() => setViewingUser(null)}
         >
           <div
-            className="w-full max-w-4xl rounded-2xl border border-emerald-400/30 bg-[#0f0c05] p-4 space-y-3 shadow-2xl"
+            className="w-full max-w-4xl rounded-2xl border border-success/30 bg-surface-elev p-4 space-y-3 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-                <h4 className="text-sm font-mono font-bold text-white">
+                <span className="w-2.5 h-2.5 rounded-full bg-success animate-pulse" />
+                <h4 className="text-sm font-mono font-bold text-ink">
                   {viewingUser.name} — Live Shared Screen (Consent-Based)
                 </h4>
                 {frameUpdated && (
-                  <span className="text-[9px] font-mono text-slate-400">Updated {relativeTime(frameUpdated)}</span>
+                  <span className="text-[9px] font-mono text-ink-secondary">Updated {relativeTime(frameUpdated)}</span>
                 )}
               </div>
               <button
                 type="button"
                 onClick={() => setViewingUser(null)}
-                className="p-1.5 rounded-lg border border-white/10 text-slate-300 hover:text-white hover:bg-white/10"
+                className="p-1.5 rounded-lg border border-border text-ink-secondary hover:text-ink hover:bg-surface-elev-2"
                 aria-label="Close live screen view"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             {frameError ? (
-              <div className="py-16 text-center text-xs font-mono text-amber-300">{frameError}</div>
+              <div className="py-16 text-center text-xs font-mono text-warning">{frameError}</div>
             ) : frameUrl ? (
               <img
                 src={frameUrl}
                 alt={`Shared screen from ${viewingUser.name}`}
-                className="w-full max-h-[70vh] object-contain rounded-xl border border-white/10 bg-black"
+                className="w-full max-h-[70vh] object-contain rounded-xl border border-border bg-surface"
               />
             ) : (
-              <div className="py-16 text-center text-xs font-mono text-slate-400">Waiting for live frame…</div>
+              <div className="py-16 text-center text-xs font-mono text-ink-secondary">Waiting for live frame…</div>
             )}
           </div>
         </div>
@@ -625,11 +625,11 @@ export default function SuperAdmin(_props: { role?: string | null; allowedSectio
       <header className="glass-panel p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <h2 className="text-xl font-light text-white tracking-tight flex items-center gap-3">
-              <Shield className="w-5 h-5 text-gold-400" />
+            <h2 className="text-xl font-light text-ink tracking-tight flex items-center gap-3">
+              <Shield className="w-5 h-5 text-section-admin" />
               Super Admin
             </h2>
-            <p className="text-[10px] text-slate-500 mt-1 uppercase tracking-widest font-mono">
+            <p className="text-[10px] text-ink-muted mt-1 uppercase tracking-widest font-mono">
               User management &amp; role-based section access
             </p>
           </div>
@@ -650,8 +650,8 @@ export default function SuperAdmin(_props: { role?: string | null; allowedSectio
       </header>
 
       {error && (
-        <div className="glass-card p-3 rounded-lg border border-red-500/20 bg-red-500/5">
-          <p className="text-[11px] text-red-400 font-mono">{error}</p>
+        <div className="glass-card p-3 rounded-lg border border-danger/25 bg-danger/10">
+          <p className="text-[11px] text-danger font-mono">{error}</p>
         </div>
       )}
 
@@ -660,31 +660,31 @@ export default function SuperAdmin(_props: { role?: string | null; allowedSectio
         <div className="lg:col-span-7 space-y-3">
           <div className="glass-panel p-4">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-white">
+              <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-ink">
                 Users ({activeUsers.length} active / {users.length} total)
               </h3>
               {loading && <span className="text-[10px] text-gold-400 animate-pulse">loading…</span>}
             </div>
             {users.length === 0 && !loading && (
               <div className="h-24 flex flex-col items-center justify-center text-center">
-                <Users className="w-8 h-8 text-slate-600 mb-2" />
-                <p className="text-[10px] text-slate-500 font-mono uppercase tracking-widest">No users found</p>
+                <Users className="w-8 h-8 text-ink-muted mb-2" />
+                <p className="text-[10px] text-ink-muted font-mono uppercase tracking-widest">No users found</p>
               </div>
             )}
             <div className="overflow-y-auto max-h-[60vh]">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-white/5">
-                    <th className="text-[9px] text-slate-400 font-mono uppercase tracking-widest pb-2">User</th>
-                    <th className="text-[9px] text-slate-400 font-mono uppercase tracking-widest pb-2">Role</th>
-                    <th className="text-[9px] text-slate-400 font-mono uppercase tracking-widest pb-2">Status</th>
-                    <th className="text-[9px] text-slate-400 font-mono uppercase tracking-widest pb-2 text-right">Actions</th>
+                  <tr className="border-b border-border">
+                    <th className="text-[9px] text-ink-secondary font-mono uppercase tracking-widest pb-2">User</th>
+                    <th className="text-[9px] text-ink-secondary font-mono uppercase tracking-widest pb-2">Role</th>
+                    <th className="text-[9px] text-ink-secondary font-mono uppercase tracking-widest pb-2">Status</th>
+                    <th className="text-[9px] text-ink-secondary font-mono uppercase tracking-widest pb-2 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {users.map((user) => (
-                    <tr key={user.id} className="border-b border-white/5 hover:bg-white/5 transition-colors">
-                      <td className="py-2 text-[11px] text-white font-mono truncate max-w-[140px]">
+                    <tr key={user.id} className="border-b border-border hover:bg-surface-elev-2/50 transition-colors">
+                      <td className="py-2 text-[11px] text-ink font-mono truncate max-w-[140px]">
                         {user.name}
                       </td>
                       <td className="py-2 text-[10px] font-mono">
@@ -693,7 +693,7 @@ export default function SuperAdmin(_props: { role?: string | null; allowedSectio
                             'inline-block px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-tighter',
                             user.role === 'super_admin'
                               ? 'bg-gold-500/15 border border-gold-500/30 text-gold-400'
-                              : 'bg-white/5 border border-white/10 text-slate-300',
+                              : 'bg-surface-elev-2/60 border border-border text-ink-secondary',
                           )}
                         >
                           {user.role}
@@ -704,8 +704,8 @@ export default function SuperAdmin(_props: { role?: string | null; allowedSectio
                           className={cn(
                             'inline-block px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-tighter',
                             user.is_active
-                              ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-400'
-                              : 'bg-red-500/15 border border-red-500/30 text-red-400',
+                              ? 'bg-success/15 border border-success/30 text-success'
+                              : 'bg-danger/15 border border-danger/30 text-danger',
                           )}
                         >
                           {user.is_active ? 'active' : 'inactive'}
@@ -716,7 +716,7 @@ export default function SuperAdmin(_props: { role?: string | null; allowedSectio
                           {!disabledActions && (
                             <button
                               onClick={() => editUser(user)}
-                              className="p-1.5 text-slate-400 hover:text-gold-400 transition-colors"
+                              className="p-1.5 text-ink-secondary hover:text-gold-400 transition-colors"
                               title="Edit"
                             >
                               <Edit className="w-3 h-3" />
@@ -724,20 +724,20 @@ export default function SuperAdmin(_props: { role?: string | null; allowedSectio
                           )}
                           <button
                             onClick={() => handleToggleActive(user)}
-                            className="p-1.5 text-slate-400 hover:text-white transition-colors"
+                            className="p-1.5 text-ink-secondary hover:text-ink transition-colors"
                             title={user.is_active ? 'Deactivate' : 'Activate'}
                           >
                             {user.is_active ? (
-                              <span className="w-3 h-3 bg-red-500/50 rounded-full" />
+                              <span className="w-3 h-3 bg-danger/70 rounded-full" />
                             ) : (
-                              <span className="w-3 h-3 bg-emerald-500/50 rounded-full" />
+                              <span className="w-3 h-3 bg-success/70 rounded-full" />
                             )}
                           </button>
                           {canRevoke(user) && (
                             <button
                               onClick={() => handleRevokeSession(user.id)}
                               disabled={revokingId === user.id}
-                              className="p-1.5 text-slate-400 hover:text-red-400 transition-colors"
+                              className="p-1.5 text-ink-secondary hover:text-danger transition-colors"
                               title="Revoke Session"
                             >
                               <LogOut className="w-3 h-3" />
@@ -746,7 +746,7 @@ export default function SuperAdmin(_props: { role?: string | null; allowedSectio
                           {user.role !== 'super_admin' && (
                             <button
                               onClick={() => handleDelete(user.id)}
-                              className="p-1.5 text-slate-400 hover:text-red-400 transition-colors"
+                              className="p-1.5 text-ink-secondary hover:text-danger transition-colors"
                               title="Delete"
                             >
                               <Trash2 className="w-3 h-3" />
@@ -765,37 +765,37 @@ export default function SuperAdmin(_props: { role?: string | null; allowedSectio
         {/* Form panel */}
         <div className="lg:col-span-5 space-y-3">
           <div className="glass-panel p-4">
-            <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-white mb-3">
+            <h3 className="text-xs font-mono font-bold uppercase tracking-widest text-ink mb-3">
               {editingId ? 'Edit User' : 'Create User'}
             </h3>
             <form onSubmit={editingId ? handleUpdate : handleSubmit} className="space-y-3">
               <div className="space-y-2">
-                <label className="block text-[9px] text-slate-400 font-mono uppercase tracking-widest">Email</label>
+                <label className="block text-[9px] text-ink-secondary font-mono uppercase tracking-widest">Email</label>
                 <input
                   ref={emailInputRef}
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3 py-2 bg-[#0a0800]/40 border border-white/10 rounded-lg text-[11px] text-white font-mono placeholder-slate-600 focus:outline-none focus:border-gold-500/50"
+                  className="w-full px-3 py-2 bg-surface/60 border border-border rounded-lg text-[11px] text-ink font-mono placeholder:text-ink-muted focus:outline-none focus:border-border-hover"
                   placeholder="name@company.com"
                 />
               </div>
               <div className="space-y-2">
-                <label className="block text-[9px] text-slate-400 font-mono uppercase tracking-widest">Name</label>
+                <label className="block text-[9px] text-ink-secondary font-mono uppercase tracking-widest">Name</label>
                 <input
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 bg-[#0a0800]/40 border border-white/10 rounded-lg text-[11px] text-white font-mono placeholder-slate-600 focus:outline-none focus:border-gold-500/50"
+                  className="w-full px-3 py-2 bg-surface/60 border border-border rounded-lg text-[11px] text-ink font-mono placeholder:text-ink-muted focus:outline-none focus:border-border-hover"
                   placeholder="Full name"
                 />
               </div>
               <div className="space-y-2">
-                <label className="block text-[9px] text-slate-400 font-mono uppercase tracking-widest">Role preset</label>
+                <label className="block text-[9px] text-ink-secondary font-mono uppercase tracking-widest">Role preset</label>
                 <select
                   value={preset}
                   onChange={(e) => handlePresetChange(e.target.value)}
-                  className="w-full px-3 py-2 bg-[#0a0800]/40 border border-white/10 rounded-lg text-[11px] text-white font-mono focus:outline-none focus:border-gold-500/50"
+                  className="w-full px-3 py-2 bg-surface/60 border border-border rounded-lg text-[11px] text-ink font-mono focus:outline-none focus:border-border-hover"
                 >
                   {Object.keys(ROLE_PRESETS).map((key) => (
                     <option key={key} value={key}>
@@ -805,10 +805,10 @@ export default function SuperAdmin(_props: { role?: string | null; allowedSectio
                 </select>
               </div>
               <div className="space-y-2">
-                <label className="block text-[9px] text-slate-400 font-mono uppercase tracking-widest">Allowed sections</label>
+                <label className="block text-[9px] text-ink-secondary font-mono uppercase tracking-widest">Allowed sections</label>
                 <div className="grid grid-cols-2 gap-2">
                   {SECTIONS.map((section) => (
-                    <label key={section.id} className="flex items-center gap-2 p-2 bg-[#0a0800]/40 border border-white/10 rounded-lg cursor-pointer hover:border-white/20 transition-colors">
+                    <label key={section.id} className="flex items-center gap-2 p-2 bg-surface/60 border border-border rounded-lg cursor-pointer hover:border-border-strong transition-colors">
                       <input
                         type="checkbox"
                         checked={selectedSections.includes(section.id)}
@@ -819,54 +819,54 @@ export default function SuperAdmin(_props: { role?: string | null; allowedSectio
                           setSelectedSections(next);
                           if (preset !== 'Custom') setPreset('Custom');
                         }}
-                        className="w-3 h-3 bg-[#0a0800]/60 border border-white/20 rounded text-gold-400 focus:ring-gold-500 accent-gold-400"
+                        className="w-3 h-3 bg-surface/80 border border-border-strong rounded text-gold-400 focus:ring-gold-500 accent-gold-400"
                       />
-                      <span className="text-[10px] text-white font-mono">{section.label}</span>
+                      <span className="text-[10px] text-ink font-mono">{section.label}</span>
                     </label>
                   ))}
                 </div>
               </div>
               {editingId ? (
                 <div className="space-y-2">
-                  <label className="block text-[9px] text-slate-400 font-mono uppercase tracking-widest">Reset Password</label>
+                  <label className="block text-[9px] text-ink-secondary font-mono uppercase tracking-widest">Reset Password</label>
                   <input
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full px-3 py-2 bg-[#0a0800]/40 border border-white/10 rounded-lg text-[11px] text-white font-mono placeholder-slate-600 focus:outline-none focus:border-gold-500/50"
+                    className="w-full px-3 py-2 bg-surface/60 border border-border rounded-lg text-[11px] text-ink font-mono placeholder:text-ink-muted focus:outline-none focus:border-border-hover"
                     placeholder="Leave blank to keep current password"
                   />
-                  <p className="text-[9px] text-slate-500 font-mono">Leave blank to keep the current password.</p>
+                  <p className="text-[9px] text-ink-muted font-mono">Leave blank to keep the current password.</p>
                 </div>
               ) : (
                 <div className="space-y-2">
-                  <label className="block text-[9px] text-slate-400 font-mono uppercase tracking-widest">Password (min 8)</label>
+                  <label className="block text-[9px] text-ink-secondary font-mono uppercase tracking-widest">Password (min 8)</label>
                   <input
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full px-3 py-2 bg-[#0a0800]/40 border border-white/10 rounded-lg text-[11px] text-white font-mono placeholder-slate-600 focus:outline-none focus:border-gold-500/50"
+                    className="w-full px-3 py-2 bg-surface/60 border border-border rounded-lg text-[11px] text-ink font-mono placeholder:text-ink-muted focus:outline-none focus:border-border-hover"
                     placeholder="••••••••"
                   />
                 </div>
               )}
-              <div className="flex items-center gap-2 pt-2 border-t border-white/5">
+              <div className="flex items-center gap-2 pt-2 border-t border-border">
                 <input
                   type="checkbox"
                   checked={isActive}
                   onChange={() => setIsActive(!isActive)}
-                  className="w-3 h-3 bg-[#0a0800]/60 border border-white/20 rounded text-gold-400 focus:ring-gold-500 accent-gold-400"
+                  className="w-3 h-3 bg-surface/80 border border-border-strong rounded text-gold-400 focus:ring-gold-500 accent-gold-400"
                 />
-                <label className="text-[10px] text-white font-mono cursor-pointer">Active</label>
+                <label className="text-[10px] text-ink font-mono cursor-pointer">Active</label>
               </div>
               {formError && (
-                <p className="text-[10px] text-red-400 font-mono">{formError}</p>
+                <p className="text-[10px] text-danger font-mono">{formError}</p>
               )}
               <div className="flex gap-2 mt-3">
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex-1 py-2.5 bg-gold-500 hover:bg-gold-400 text-black font-mono font-bold text-[11px] uppercase tracking-tighter rounded-lg disabled:opacity-50 transition-colors shrink-0"
+                  className="flex-1 py-2.5 bg-gold-500 hover:bg-gold-400 text-surface font-mono font-bold text-[11px] uppercase tracking-tighter rounded-lg disabled:opacity-50 transition-colors shrink-0"
                 >
                   {saving ? (editingId ? 'Saving…' : 'Creating…') : editingId ? 'Save Changes' : 'Create User'}
                 </button>
@@ -874,7 +874,7 @@ export default function SuperAdmin(_props: { role?: string | null; allowedSectio
                   type="button"
                   onClick={cancelEdit}
                   disabled={saving}
-                  className="px-3 py-2.5 bg-white/5 border border-white/10 text-[11px] font-mono font-bold uppercase tracking-tighter text-white rounded-lg disabled:opacity-50 hover:bg-white/10 transition-colors shrink-0"
+                  className="px-3 py-2.5 bg-surface-elev-2/50 border border-border text-[11px] font-mono font-bold uppercase tracking-tighter text-ink rounded-lg disabled:opacity-50 hover:bg-surface-elev-2 transition-colors shrink-0"
                 >
                   Cancel
                 </button>
@@ -883,12 +883,12 @@ export default function SuperAdmin(_props: { role?: string | null; allowedSectio
           </div>
 
           <div className="glass-card p-3 rounded-lg">
-            <h4 className="text-[9px] text-slate-400 font-mono uppercase tracking-widest mb-2">Role presets</h4>
+            <h4 className="text-[9px] text-ink-secondary font-mono uppercase tracking-widest mb-2">Role presets</h4>
             <div className="space-y-1">
               {Object.entries(ROLE_PRESETS).map(([key, value]) => (
-                <div key={key} className="flex justify-between items-center p-1.5 bg-white/5 rounded text-[9px]">
-                  <span className="text-white font-mono">{key}</span>
-                  <span className="text-slate-500 font-mono">{value.sections.length} sections</span>
+                <div key={key} className="flex justify-between items-center p-1.5 bg-surface-elev-2/40 rounded text-[9px]">
+                  <span className="text-ink font-mono">{key}</span>
+                  <span className="text-ink-muted font-mono">{value.sections.length} sections</span>
                 </div>
               ))}
             </div>

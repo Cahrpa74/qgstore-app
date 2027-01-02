@@ -177,25 +177,25 @@ const LeadCard: React.FC<{ lead: Lead }> = ({ lead }) => {
   const safeLinkedinUrl = sanitizeExternalUrl(lead.linkedinUrl);
   const emailBadge =
     lead.email_type === 'VERIFIED'
-      ? { label: 'VERIFIED', cls: 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10' }
+      ? { label: 'VERIFIED', cls: 'text-success border-success/30 bg-success/10' }
       : lead.email_type === 'PATTERN'
         ? { label: 'PATTERN', cls: 'text-gold-400 border-gold-500/30 bg-gold-500/10' }
-        : { label: 'UNLISTED', cls: 'text-slate-500 border-slate-500/20 bg-slate-500/5' };
+        : { label: 'UNLISTED', cls: 'text-ink-muted border-border-strong bg-surface-elev-2/40' };
 
   return (
     <motion.div 
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      className="glass-card p-4 mb-3 border border-white/5"
+      className="glass-card p-4 mb-3 border border-border"
     >
       <div>
         <div className="flex justify-between items-start mb-3 gap-2">
           <div>
-            <h4 className="font-medium text-white text-base">{lead.name}</h4>
+            <h4 className="font-medium text-ink text-base">{lead.name}</h4>
             <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-               <span className="text-[10px] font-mono text-gold-500/80 uppercase tracking-tighter">{lead.role}</span>
+               <span className="text-[10px] font-mono text-gold-400 uppercase tracking-tighter">{lead.role}</span>
                {(lead.verifiedOnLinkedIn || safeLinkedinUrl) && (
-                 <span className="text-[8px] font-mono px-1.5 py-0.5 rounded border border-sky-500/30 bg-sky-500/10 text-sky-300 uppercase tracking-wider">
+                 <span className="text-[8px] font-mono px-1.5 py-0.5 rounded border border-info/30 bg-info/10 text-info uppercase tracking-wider">
                    LinkedIn
                  </span>
                )}
@@ -204,12 +204,12 @@ const LeadCard: React.FC<{ lead: Lead }> = ({ lead }) => {
                    className={cn(
                      "text-[8px] font-mono px-1.5 py-0.5 rounded border uppercase tracking-wider",
                      lead.enrichment_source === 'Apollo'
-                       ? "border-violet-500/30 bg-violet-500/10 text-violet-300"
+                       ? "border-section-pricing/30 bg-section-pricing/10 text-section-pricing"
                        : lead.enrichment_source === 'Snov'
-                         ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                         ? "border-warning/30 bg-warning/10 text-warning"
                          : lead.enrichment_source === 'QuickEnrich'
-                           ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                           : "border-cyan-500/30 bg-cyan-500/10 text-cyan-300",
+                           ? "border-success/30 bg-success/10 text-success"
+                           : "border-section-radar/30 bg-section-radar/10 text-section-radar",
                    )}
                  >
                    {lead.enrichment_source}
@@ -220,17 +220,17 @@ const LeadCard: React.FC<{ lead: Lead }> = ({ lead }) => {
           <div
             className={cn(
               "h-5 w-5 rounded-full flex items-center justify-center shrink-0",
-              safeUrl || safeLinkedinUrl ? "bg-gold-500/10" : "bg-slate-800/60"
+              safeUrl || safeLinkedinUrl ? "bg-gold-500/10" : "bg-surface-elev-2/70"
             )}
             title={safeLinkedinUrl ? "LinkedIn & Source Verified" : safeUrl ? "Verified External Source" : "No External Source"}
           >
-             <ShieldCheck className={cn("w-3 h-3", safeUrl || safeLinkedinUrl ? "text-gold-400" : "text-slate-600")} />
+             <ShieldCheck className={cn("w-3 h-3", safeUrl || safeLinkedinUrl ? "text-gold-400" : "text-ink-muted")} />
           </div>
         </div>
-        <div className="space-y-2 mt-4 pt-4 border-t border-white/5">
-          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 font-mono">
+        <div className="space-y-2 mt-4 pt-4 border-t border-border">
+          <div className="flex items-center justify-between gap-2 text-[11px] text-ink-secondary font-mono">
             <div className="flex items-center gap-2 min-w-0">
-              <Mail className="w-3 h-3 text-gold-600 shrink-0" />
+              <Mail className="w-3 h-3 text-gold-500 shrink-0" />
               <span className="truncate">{lead.email_placeholder}</span>
             </div>
             <span className={cn("text-[8px] px-1.5 py-0.5 rounded border uppercase tracking-wider shrink-0", emailBadge.cls)}>
@@ -241,12 +241,12 @@ const LeadCard: React.FC<{ lead: Lead }> = ({ lead }) => {
                 className={cn(
                   "text-[8px] px-1.5 py-0.5 rounded border uppercase tracking-wider shrink-0",
                   lead.email_verified_status === "VALID"
-                    ? "text-emerald-400 border-emerald-500/30 bg-emerald-500/10"
+                    ? "text-success border-success/30 bg-success/10"
                     : lead.email_verified_status === "MX_OK"
-                      ? "text-sky-400 border-sky-500/30 bg-sky-500/10"
+                      ? "text-info border-info/30 bg-info/10"
                       : lead.email_verified_status === "CATCH_ALL"
                         ? "text-gold-400 border-gold-500/30 bg-gold-500/10"
-                        : "text-rose-400 border-rose-500/30 bg-rose-500/10"
+                        : "text-danger border-danger/30 bg-danger/10"
                 )}
               >
                 {lead.email_verified_status}
@@ -262,7 +262,7 @@ const LeadCard: React.FC<{ lead: Lead }> = ({ lead }) => {
             href={safeLinkedinUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex-1 flex items-center justify-center gap-1.5 py-2 bg-sky-500/10 border border-sky-500/20 rounded-lg text-[10px] text-sky-300 uppercase font-bold tracking-widest hover:bg-sky-500/20 hover:border-sky-400/40 transition-all"
+            className="flex-1 flex items-center justify-center gap-1.5 py-2 bg-info/10 border border-info/25 rounded-lg text-[10px] text-info uppercase font-bold tracking-widest hover:bg-info/20 hover:border-info/40 transition-all"
           >
             <ExternalLink className="w-3 h-3" />
             LinkedIn
@@ -273,13 +273,13 @@ const LeadCard: React.FC<{ lead: Lead }> = ({ lead }) => {
             href={safeUrl} 
             target="_blank" 
             rel="noopener noreferrer"
-            className="flex-1 flex items-center justify-center gap-2 py-2 bg-black/40 border border-white/5 rounded-lg text-[10px] text-slate-400 uppercase font-bold tracking-widest hover:text-gold-400 hover:border-gold-500/30 transition-all group/link"
+            className="flex-1 flex items-center justify-center gap-2 py-2 bg-surface/60 border border-border rounded-lg text-[10px] text-ink-secondary uppercase font-bold tracking-widest hover:text-gold-400 hover:border-border-hover transition-all group/link"
           >
             <Link2 className="w-3 h-3 group-hover/link:animate-pulse" />
             Verified Source
           </a>
         ) : !safeLinkedinUrl ? (
-          <div className="flex-1 flex items-center justify-center gap-2 py-2 bg-black/20 border border-white/5 rounded-lg text-[10px] text-slate-600 uppercase font-bold tracking-widest cursor-not-allowed">
+          <div className="flex-1 flex items-center justify-center gap-2 py-2 bg-surface/35 border border-border rounded-lg text-[10px] text-ink-muted uppercase font-bold tracking-widest cursor-not-allowed">
             <Link2 className="w-3 h-3" />
             Source Unavailable
           </div>
@@ -1182,13 +1182,13 @@ const LeadFinder = () => {
       <aside className="col-span-12 lg:col-span-3 space-y-6 lg:max-h-[calc(100vh-148px)] lg:overflow-y-auto custom-scrollbar lg:pr-1 lg:sticky lg:top-24">
         <div className="glass-panel p-5 space-y-4">
            <div className="flex items-center justify-between gap-2">
-             <h3 className="text-xs font-bold text-white uppercase tracking-[0.2em]">
+             <h3 className="text-xs font-bold text-ink uppercase tracking-[0.2em]">
                {discoveryMode === 'speakers' ? 'Speaker Discovery' : 'Waterfall Discovery'}
              </h3>
            </div>
 
            {/* Discovery Mode Toggle */}
-           <div role="tablist" aria-label="LeadGen discovery mode" className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-black/40 border border-white/10">
+           <div role="tablist" aria-label="LeadGen discovery mode" className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-surface/60 border border-border">
              <button
                type="button"
                role="tab"
@@ -1198,7 +1198,7 @@ const LeadFinder = () => {
                  "py-1.5 px-2 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5",
                  discoveryMode === 'companies'
                    ? "bg-gold-500/20 text-gold-300 border border-gold-400/40"
-                   : "text-slate-400 hover:text-white border border-transparent",
+                   : "text-ink-secondary hover:text-ink border border-transparent",
                )}
              >
                <Briefcase className="w-3 h-3" /> Companies
@@ -1211,8 +1211,8 @@ const LeadFinder = () => {
                className={cn(
                  "py-1.5 px-2 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5",
                  discoveryMode === 'speakers'
-                   ? "bg-cyan-500/20 text-cyan-300 border border-cyan-400/40"
-                   : "text-slate-400 hover:text-white border border-transparent",
+                   ? "bg-section-radar/20 text-section-radar border border-section-radar/40"
+                   : "text-ink-secondary hover:text-ink border border-transparent",
                )}
              >
                <Mic className="w-3 h-3" /> Speakers
@@ -1233,12 +1233,12 @@ const LeadFinder = () => {
                  className={cn(
                    "inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[8px] font-mono uppercase tracking-wider",
                    p.on
-                     ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                     : "border-white/10 bg-white/[0.02] text-slate-500",
+                     ? "border-success/30 bg-success/10 text-success"
+                     : "border-border bg-surface-elev-2/25 text-ink-muted",
                  )}
                  title={p.on ? `${p.label} active` : `${p.label} env key not configured`}
                >
-                 <span className={cn("w-1 h-1 rounded-full", p.on ? "bg-emerald-400" : "bg-slate-600")} />
+                 <span className={cn("w-1 h-1 rounded-full", p.on ? "bg-success" : "bg-ink-muted")} />
                  {p.label}
                </span>
              ))}
@@ -1246,7 +1246,7 @@ const LeadFinder = () => {
 
            <form onSubmit={handleSearch} className="space-y-4">
               <div>
-                <label className="text-[10px] text-slate-500 uppercase block mb-1.5 font-mono">Researcher Identity (Email)</label>
+                <label className="text-[10px] text-ink-muted uppercase block mb-1.5 font-mono">Researcher Identity (Email)</label>
                 <div className="relative group">
                   <input 
                     type="text"
@@ -1261,12 +1261,12 @@ const LeadFinder = () => {
                     placeholder="identity@protocol.io"
                     className={cn(
                       "w-full input-dark input-dark-icon transition-all",
-                      emailError && "border-rose-500/50 bg-rose-500/5 focus:border-rose-500"
+                      emailError && "border-danger/50 bg-danger/10 focus:border-danger"
                     )}
                   />
                   <Mail className={cn(
                     "absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none transition-colors",
-                    emailError ? "text-rose-500" : "text-slate-500 group-hover:text-gold-400"
+                    emailError ? "text-danger" : "text-ink-muted group-hover:text-gold-400"
                   )} />
                 </div>
                 <AnimatePresence>
@@ -1275,7 +1275,7 @@ const LeadFinder = () => {
                       initial={{ opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: 'auto' }}
                       exit={{ opacity: 0, height: 0 }}
-                      className="text-[9px] text-rose-500 mt-1.5 font-mono uppercase tracking-tighter"
+                      className="text-[9px] text-danger mt-1.5 font-mono uppercase tracking-tighter"
                     >
                       {emailError}
                     </motion.p>
@@ -1286,7 +1286,7 @@ const LeadFinder = () => {
               {discoveryMode === 'speakers' && (
                 <div className="space-y-3">
                   <div>
-                    <label className="text-[10px] text-slate-400 uppercase block mb-1.5 font-mono">Event / URL Context (Optional)</label>
+                    <label className="text-[10px] text-ink-secondary uppercase block mb-1.5 font-mono">Event / URL Context (Optional)</label>
                     <input
                       type="text"
                       value={eventContext}
@@ -1295,15 +1295,15 @@ const LeadFinder = () => {
                       className="w-full input-dark text-xs font-mono"
                     />
                   </div>
-                  <div className="p-3 rounded-xl border border-cyan-500/20 bg-cyan-500/[0.04] space-y-2.5">
+                  <div className="p-3 rounded-xl border border-section-radar/20 bg-section-radar/[0.06] space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[9px] font-mono font-bold uppercase tracking-widest text-cyan-300">
+                      <span className="text-[9px] font-mono font-bold uppercase tracking-widest text-section-radar">
                         Quick Add Speaker
                       </span>
-                      <span className="text-[8px] font-mono text-slate-400">Separate Fields</span>
+                      <span className="text-[8px] font-mono text-ink-secondary">Separate Fields</span>
                     </div>
                     <div>
-                      <label htmlFor="speaker-name-input" className="text-[9px] text-slate-400 uppercase block mb-1 font-mono">
+                      <label htmlFor="speaker-name-input" className="text-[9px] text-ink-secondary uppercase block mb-1 font-mono">
                         Speaker Name
                       </label>
                       <input
@@ -1319,7 +1319,7 @@ const LeadFinder = () => {
                       />
                     </div>
                     <div>
-                      <label htmlFor="speaker-company-input" className="text-[9px] text-slate-400 uppercase block mb-1 font-mono">
+                      <label htmlFor="speaker-company-input" className="text-[9px] text-ink-secondary uppercase block mb-1 font-mono">
                         Company Name
                       </label>
                       <input
@@ -1332,7 +1332,7 @@ const LeadFinder = () => {
                       />
                     </div>
                     <div>
-                      <label htmlFor="speaker-domain-input" className="text-[9px] text-slate-400 uppercase block mb-1 font-mono">
+                      <label htmlFor="speaker-domain-input" className="text-[9px] text-ink-secondary uppercase block mb-1 font-mono">
                         Company Domain or LinkedIn URL
                       </label>
                       <input
@@ -1361,7 +1361,7 @@ const LeadFinder = () => {
                         setSpeakerDomainInput('');
                         setTargetError('');
                       }}
-                      className="w-full py-1.5 rounded-lg border border-cyan-400/35 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 text-[10px] font-mono font-bold uppercase tracking-wider disabled:opacity-40 transition-colors cursor-pointer"
+                      className="w-full py-1.5 rounded-lg border border-section-radar/35 bg-section-radar/15 hover:bg-section-radar/25 text-section-radar text-[10px] font-mono font-bold uppercase tracking-wider disabled:opacity-40 transition-colors cursor-pointer"
                     >
                       + Add Speaker to Batch
                     </button>
@@ -1371,7 +1371,7 @@ const LeadFinder = () => {
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-[10px] text-slate-400 uppercase font-mono">
+                  <label className="text-[10px] text-ink-secondary uppercase font-mono">
                     {discoveryMode === 'speakers' ? 'Batch Queue (Optional / Bulk)' : 'Targets (One per line)'}
                   </label>
                   <button
@@ -1402,7 +1402,7 @@ const LeadFinder = () => {
                   placeholder={discoveryMode === 'speakers' ? "Adrienne Uphoff (Everpure)\nJane Doe | Acme Corp | acme.com\nJohn Smith - Event Name" : "google.com\nMicrosoft\napple.io"}
                   className={cn(
                     "w-full input-dark resize-none custom-scrollbar",
-                    targetError && "border-rose-500/50 bg-rose-500/5 focus:border-rose-500"
+                    targetError && "border-danger/50 bg-danger/10 focus:border-danger"
                   )}
                 />
                 <AnimatePresence>
@@ -1411,7 +1411,7 @@ const LeadFinder = () => {
                       initial={{ opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: 'auto' }}
                       exit={{ opacity: 0, height: 0 }}
-                      className="text-[9px] text-rose-500 mt-1 font-mono uppercase tracking-tighter"
+                      className="text-[9px] text-danger mt-1 font-mono uppercase tracking-tighter"
                     >
                       {targetError}
                     </motion.p>
@@ -1428,7 +1428,7 @@ const LeadFinder = () => {
                     disabled={loading}
                     className={cn(
                       "text-[9px] font-mono uppercase tracking-wider flex items-center gap-1 disabled:opacity-40",
-                      showExhibitorExtractor ? "text-emerald-400" : "text-gold-400 hover:text-gold-300"
+                      showExhibitorExtractor ? "text-success" : "text-gold-400 hover:text-gold-300"
                     )}
                     title="Exhibitor List Importer"
                   >
@@ -1439,33 +1439,33 @@ const LeadFinder = () => {
               </div>
 
               {showExhibitorExtractor && (
-                <div className="glass-panel p-3 border-emerald-500/20 bg-emerald-500/5 mt-2 space-y-3">
+                <div className="glass-panel p-3 border-success/25 bg-success/10 mt-2 space-y-3">
                   <div>
-                    <label className="text-[9px] text-emerald-400/70 uppercase block mb-1 font-mono">1. Bookmarklet (One-Click Extract)</label>
+                    <label className="text-[9px] text-success uppercase block mb-1 font-mono">1. Bookmarklet (One-Click Extract)</label>
                     <div className="flex gap-2">
                       <input
                         type="text"
                         readOnly
                         value={EXHIBITOR_BOOKMARKLET}
-                        className="flex-1 input-dark text-[8px] font-mono text-emerald-300"
+                        className="flex-1 input-dark text-[8px] font-mono text-success"
                         onClick={(e) => e.target.select()}
                       />
                       <button
                         type="button"
                         onClick={() => copyToClipboard(EXHIBITOR_BOOKMARKLET, 'BOOKMARKLET_COPIED')}
                         disabled={loading}
-                        className="text-[9px] font-mono uppercase text-emerald-400 hover:text-emerald-300 disabled:opacity-40 px-2"
+                        className="text-[9px] font-mono uppercase text-success hover:text-ink disabled:opacity-40 px-2"
                       >
                         COPY
                       </button>
                     </div>
-                    <p className="text-[8px] text-slate-500 mt-1 font-mono uppercase tracking-tighter">
+                    <p className="text-[8px] text-ink-muted mt-1 font-mono uppercase tracking-tighter">
                       Drag to bookmarks bar → click on exhibition site → extracts "Name | domain.com" to clipboard
                     </p>
                   </div>
 
                   <div>
-                    <label className="text-[9px] text-emerald-400/70 uppercase block mb-1 font-mono">2. Paste Raw Text or Upload List</label>
+                    <label className="text-[9px] text-success uppercase block mb-1 font-mono">2. Paste Raw Text or Upload List</label>
                     <textarea
                       rows={3}
                       value={exhibitorRawText}
@@ -1478,7 +1478,7 @@ const LeadFinder = () => {
                         type="button"
                         onClick={handleExhibitorPaste}
                         disabled={loading}
-                        className="flex-1 py-1.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[9px] font-bold uppercase rounded hover:bg-emerald-500/20 disabled:opacity-40 transition-all"
+                        className="flex-1 py-1.5 bg-success/10 border border-success/25 text-success text-[9px] font-bold uppercase rounded hover:bg-success/20 disabled:opacity-40 transition-all"
                       >
                         PARSE_PASTED_TEXT
                       </button>
@@ -1503,16 +1503,16 @@ const LeadFinder = () => {
                   </div>
 
                   <div>
-                    <label className="text-[9px] text-emerald-400/70 uppercase block mb-1 font-mono">3. Parsed Pairs (Name | domain.com)</label>
+                    <label className="text-[9px] text-success uppercase block mb-1 font-mono">3. Parsed Pairs (Name | domain.com)</label>
                     <div className="max-h-24 overflow-y-auto custom-scrollbar space-y-1 mb-2">
                       {exhibitorParsed.map((p, i) => (
-                        <div key={i} className="text-[9px] font-mono text-slate-300 flex justify-between">
+                        <div key={i} className="text-[9px] font-mono text-ink-secondary flex justify-between">
                           <span className="text-gold-300">{p.company}</span>
                           <span>{p.domain ? ` | ${p.domain}` : '<no domain>'}</span>
                         </div>
                       ))}
                       {exhibitorParsed.length === 0 && (
-                        <p className="text-[9px] text-slate-500 font-mono italic">No pairs parsed yet.</p>
+                        <p className="text-[9px] text-ink-muted font-mono italic">No pairs parsed yet.</p>
                       )}
                     </div>
                     <div className="flex gap-2">
@@ -1520,14 +1520,14 @@ const LeadFinder = () => {
                         type="button"
                         onClick={addParsedToBatch}
                         disabled={loading || exhibitorParsed.length === 0}
-                        className="flex-1 py-2 bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-[9px] font-bold uppercase rounded hover:bg-emerald-500/30 disabled:opacity-40 transition-all"
+                        className="flex-1 py-2 bg-success/20 border border-success/30 text-success text-[9px] font-bold uppercase rounded hover:bg-success/30 disabled:opacity-40 transition-all"
                       >
                         ADD_TO_BATCH ({exhibitorParsed.length})
                       </button>
                       <button
                         type="button"
                         onClick={() => { setExhibitorParsed([]); setExhibitorRawText(''); setExhibitorError(''); }}
-                        className="text-[9px] text-rose-500 hover:text-rose-400 font-mono uppercase px-2"
+                        className="text-[9px] text-danger hover:text-ink font-mono uppercase px-2"
                       >
                         CLEAR
                       </button>
@@ -1538,7 +1538,7 @@ const LeadFinder = () => {
                       initial={{ opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: 'auto' }}
                       exit={{ opacity: 0, height: 0 }}
-                      className="text-[9px] text-rose-500 mt-1 font-mono uppercase tracking-tighter"
+                      className="text-[9px] text-danger mt-1 font-mono uppercase tracking-tighter"
                     >
                       {exhibitorError}
                     </motion.p>
@@ -1546,7 +1546,7 @@ const LeadFinder = () => {
                 </div>
               )}
               <div>
-                <label htmlFor="leadgen-target-roles" className="text-[10px] text-slate-400 uppercase block mb-1.5 font-mono">
+                <label htmlFor="leadgen-target-roles" className="text-[10px] text-ink-secondary uppercase block mb-1.5 font-mono">
                   Target Decision-Maker Roles
                 </label>
                 <input
@@ -1558,7 +1558,7 @@ const LeadFinder = () => {
                 />
               </div>
               <div>
-                <label className="text-[10px] text-slate-400 uppercase block mb-1.5 font-mono">API Execution Mode</label>
+                <label className="text-[10px] text-ink-secondary uppercase block mb-1.5 font-mono">API Execution Mode</label>
                 <select
                   value={apiMode}
                   disabled={loading}
@@ -1573,7 +1573,7 @@ const LeadFinder = () => {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full h-11 mt-3 btn-gradient text-[#0a0800] flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                className="w-full h-11 mt-3 btn-gradient text-surface flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
                 {loading ? (
                   <span className="flex flex-col items-center">
@@ -1593,7 +1593,7 @@ const LeadFinder = () => {
                 <button
                   type="button"
                   onClick={handleStopBatch}
-                  className="w-full h-9 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 rounded-lg flex items-center justify-center gap-2 text-[10px] font-bold uppercase tracking-widest transition-all font-mono"
+                  className="w-full h-9 bg-danger/10 hover:bg-danger/20 border border-danger/30 text-danger rounded-lg flex items-center justify-center gap-2 text-[10px] font-bold uppercase tracking-widest transition-all font-mono"
                 >
                   <Square className="w-3 h-3 fill-current" />
                   STOP_BATCH
@@ -1604,23 +1604,23 @@ const LeadFinder = () => {
 
         {results.length > 0 && (
           <div className="glass-panel p-5 border-gold-500/20 bg-gold-500/5">
-             <h3 className="text-xs font-bold text-white mb-4 uppercase tracking-[0.2em] flex items-center gap-2">
-               <ShieldCheck className="w-3 h-3 text-emerald-400" />
+             <h3 className="text-xs font-bold text-ink mb-4 uppercase tracking-[0.2em] flex items-center gap-2">
+               <ShieldCheck className="w-3 h-3 text-success" />
                Consolidated Data
              </h3>
              <div className="space-y-1 mb-4">
-                <p className="text-[10px] font-mono text-slate-400">
+                <p className="text-[10px] font-mono text-ink-secondary">
                   Visible: <span className="text-gold-400">
                     {results.reduce((acc, r) => acc + (r && r.leads ? (roleFilter === 'ALL_PROTOCOLS' ? r.leads.length : r.leads.filter(l => l && l.role === roleFilter).length) : 0), 0)}
                   </span> identities
                 </p>
-                <p className="text-[10px] font-mono text-slate-600">
+                <p className="text-[10px] font-mono text-ink-muted">
                   Total: {results.reduce((acc, r) => acc + (r && r.leads ? r.leads.length : 0), 0)} identities
                 </p>
              </div>
              <button 
                onClick={downloadExcel}
-               className="w-full py-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-bold uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 hover:bg-emerald-500/20 transition-all rounded-lg"
+               className="w-full py-3 bg-success/10 border border-success/25 text-success font-bold uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 hover:bg-success/20 transition-all rounded-lg"
              >
                <Upload className="w-3 h-3 rotate-180" />
                DOWNLOAD_EXCEL_SHEET
@@ -1631,22 +1631,22 @@ const LeadFinder = () => {
         <div className="glass-panel p-5">
           <div className="mb-4 flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <h3 className="text-xs font-bold text-white uppercase tracking-[0.2em] flex items-center gap-2">
+              <h3 className="text-xs font-bold text-ink uppercase tracking-[0.2em] flex items-center gap-2">
                 <Activity className="w-3 h-3 text-gold-400" />
                 Batch Progress
               </h3>
               {analyzingIndustry && (
-                <p className="text-[9px] font-mono text-amber-300/90 mt-1 animate-pulse">
+                <p className="text-[9px] font-mono text-warning mt-1 animate-pulse">
                   Detecting bulk industry context...
                 </p>
               )}
               {!analyzingIndustry && batchIndustry && (
-                <p className="text-[9px] font-mono text-emerald-400/90 mt-1 truncate" title={batchIndustry}>
+                <p className="text-[9px] font-mono text-success mt-1 truncate" title={batchIndustry}>
                   Industry: {batchIndustry}
                 </p>
               )}
               {activeTierInfo && (
-                <p className="text-[9px] font-mono text-gold-400/80 mt-0.5 truncate">
+                <p className="text-[9px] font-mono text-gold-300 mt-0.5 truncate">
                   {activeTierInfo}
                 </p>
               )}
@@ -1657,7 +1657,7 @@ const LeadFinder = () => {
                   <button
                     type="button"
                     onClick={handleRetryFailed}
-                    className="px-2 py-1 rounded bg-amber-500/10 border border-amber-500/30 text-[9px] font-mono uppercase text-amber-300 hover:bg-amber-500/20 flex items-center gap-1 transition-colors"
+                    className="px-2 py-1 rounded bg-warning/10 border border-warning/30 text-[9px] font-mono uppercase text-warning hover:bg-warning/20 flex items-center gap-1 transition-colors"
                   >
                     <RotateCcw className="w-2.5 h-2.5" />
                     Retry
@@ -1679,32 +1679,32 @@ const LeadFinder = () => {
           </div>
           <div className="space-y-2 max-h-[300px] overflow-y-auto custom-scrollbar pr-2">
             {statuses.length > 0 ? statuses.map((s, idx) => (
-              <div key={idx} className="flex flex-col gap-1 p-2 rounded bg-white/5 border border-white/5">
+              <div key={idx} className="flex flex-col gap-1 p-2 rounded bg-surface-elev-2/40 border border-border">
                 <div className="flex items-center justify-between gap-3 text-[10px] font-mono">
                   <span className={cn(
                     "truncate max-w-[120px]",
                     s.status === 'PROCESSING' ? "text-gold-400" : 
-                    s.status === 'COMPLETED' ? "text-emerald-400" :
-                    s.status === 'FAILED' ? "text-rose-400" : "text-slate-500"
+                    s.status === 'COMPLETED' ? "text-success" :
+                    s.status === 'FAILED' ? "text-danger" : "text-ink-muted"
                   )}>
                     {s.name}
                   </span>
                   <span className={cn(
                     "uppercase tracking-tighter text-[8px] font-bold px-1.5 py-0.5 rounded border leading-none",
-                    s.status === 'PENDING' && "text-slate-500 border-slate-500/20",
-                    s.status === 'PROCESSING' && "text-gold-400 border-gold-400/20 bg-gold-400/10 animate-pulse",
-                    s.status === 'COMPLETED' && "text-emerald-400 border-emerald-400/20 bg-emerald-400/10",
-                    s.status === 'FAILED' && "text-rose-400 border-rose-400/20 bg-rose-400/10"
+                    s.status === 'PENDING' && "text-ink-muted border-border-strong",
+                    s.status === 'PROCESSING' && "text-gold-400 border-gold-400/25 bg-gold-400/10 animate-pulse",
+                    s.status === 'COMPLETED' && "text-success border-success/25 bg-success/10",
+                    s.status === 'FAILED' && "text-danger border-danger/25 bg-danger/10"
                   )}>
                     {s.status}
                   </span>
                 </div>
                 {s.error && (
-                  <span className="text-[7px] font-mono text-slate-500 uppercase italic tracking-widest">{s.error}</span>
+                  <span className="text-[7px] font-mono text-ink-muted uppercase italic tracking-widest">{s.error}</span>
                 )}
               </div>
             )) : (
-              <p className="text-[10px] italic text-slate-600">No active batch sequence...</p>
+              <p className="text-[10px] italic text-ink-muted">No active batch sequence...</p>
             )}
           </div>
         </div>
@@ -1721,28 +1721,28 @@ const LeadFinder = () => {
               className={cn(
                 "glass-panel p-4 border flex items-start justify-between gap-4",
                 apiAlert.type === 'quota'
-                  ? "border-amber-500/30 bg-amber-500/10"
-                  : "border-rose-500/30 bg-rose-500/10"
+                  ? "border-warning/30 bg-warning/10"
+                  : "border-danger/30 bg-danger/10"
               )}
             >
               <div className="flex items-start gap-3">
                 <AlertTriangle
                   className={cn(
                     "w-5 h-5 shrink-0 mt-0.5",
-                    apiAlert.type === 'quota' ? "text-amber-400" : "text-rose-400"
+                    apiAlert.type === 'quota' ? "text-warning" : "text-danger"
                   )}
                 />
                 <div className="space-y-1">
-                  <h4 className="text-xs font-bold text-white uppercase tracking-wider font-mono">
+                  <h4 className="text-xs font-bold text-ink uppercase tracking-wider font-mono">
                     {apiAlert.title}
                   </h4>
-                  <p className="text-xs text-slate-300 leading-relaxed">{apiAlert.message}</p>
+                  <p className="text-xs text-ink-secondary leading-relaxed">{apiAlert.message}</p>
                   {apiAlert.type === 'quota' && (
                     <a
                       href="https://ai.dev/rate-limit"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-block text-[10px] font-mono text-amber-300 underline hover:text-amber-200 mt-1"
+                      className="inline-block text-[10px] font-mono text-warning underline hover:text-ink mt-1"
                     >
                       Monitor API Usage &amp; Rate Limits
                     </a>
@@ -1752,7 +1752,7 @@ const LeadFinder = () => {
               <button
                 type="button"
                 onClick={() => setApiAlert(null)}
-                className="text-slate-400 hover:text-white transition-colors p-1"
+                className="text-ink-secondary hover:text-ink transition-colors p-1"
                 aria-label="Dismiss alert"
               >
                 <X className="w-4 h-4" />
@@ -1764,11 +1764,11 @@ const LeadFinder = () => {
         {results.length > 0 && (
           <div className="space-y-3">
             {batchIndustry && (
-              <div className="glass-panel px-4 py-2.5 border-emerald-500/20 bg-emerald-500/5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs font-mono text-emerald-300">
-                  <Briefcase className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span className="text-slate-400 uppercase text-[10px]">Detected Bulk Industry:</span>
-                  <span className="font-semibold text-white">{batchIndustry}</span>
+              <div className="glass-panel px-4 py-2.5 border-success/25 bg-success/10 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs font-mono text-success">
+                  <Briefcase className="w-3.5 h-3.5 text-success shrink-0" />
+                  <span className="text-ink-secondary uppercase text-[10px]">Detected Bulk Industry:</span>
+                  <span className="font-semibold text-ink">{batchIndustry}</span>
                 </div>
                 {!loading && incompleteTargetsCount > 0 && (
                   <button
@@ -1783,48 +1783,48 @@ const LeadFinder = () => {
               </div>
             )}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="glass-panel px-4 py-3 border-white/5">
-                <p className="text-[9px] font-mono uppercase tracking-widest text-slate-500">Processed</p>
-                <p className="text-lg font-mono text-white mt-0.5">{results.length}</p>
+              <div className="glass-panel px-4 py-3 border-border">
+                <p className="text-[9px] font-mono uppercase tracking-widest text-ink-muted">Processed</p>
+                <p className="text-lg font-mono text-ink mt-0.5">{results.length}</p>
               </div>
-              <div className="glass-panel px-4 py-3 border-gold-500/15">
-                <p className="text-[9px] font-mono uppercase tracking-widest text-slate-500">Verified Domains</p>
+              <div className="glass-panel px-4 py-3 border-gold-500/20">
+                <p className="text-[9px] font-mono uppercase tracking-widest text-ink-muted">Verified Domains</p>
                 <p className="text-lg font-mono text-gold-400 mt-0.5">
                   {results.filter(r => Boolean(r?.domain)).length}
                 </p>
               </div>
-              <div className="glass-panel px-4 py-3 border-emerald-500/15">
-                <p className="text-[9px] font-mono uppercase tracking-widest text-slate-500">Named Leads</p>
-                <p className="text-lg font-mono text-emerald-400 mt-0.5">
+              <div className="glass-panel px-4 py-3 border-success/20">
+                <p className="text-[9px] font-mono uppercase tracking-widest text-ink-muted">Named Leads</p>
+                <p className="text-lg font-mono text-success mt-0.5">
                   {results.reduce((acc, r) => acc + (r?.leads?.length || 0), 0)}
                 </p>
               </div>
-              <div className="glass-panel px-4 py-3 border-white/5">
-                <p className="text-[9px] font-mono uppercase tracking-widest text-slate-500">Public Contacts</p>
-                <p className="text-lg font-mono text-slate-200 mt-0.5">
+              <div className="glass-panel px-4 py-3 border-border">
+                <p className="text-[9px] font-mono uppercase tracking-widest text-ink-muted">Public Contacts</p>
+                <p className="text-lg font-mono text-ink mt-0.5">
                   {results.filter(r => (r?.companyIntel?.emails?.length || 0) > 0 || (r?.companyIntel?.phones?.length || 0) > 0).length}
                 </p>
               </div>
             </div>
 
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 glass-panel p-4 border-gold-500/10">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 glass-panel p-4 border-gold-500/15">
               <div className="flex items-center gap-3">
                 <div className="p-2 bg-gold-500/10 rounded-lg">
                   <Search className="w-4 h-4 text-gold-400" />
                 </div>
                 <div>
-                  <h3 className="text-xs font-bold text-white uppercase tracking-widest">Active View Filter</h3>
-                  <p className="text-[10px] font-mono text-slate-500">Live identity &amp; verification refinement</p>
+                  <h3 className="text-xs font-bold text-ink uppercase tracking-widest">Active View Filter</h3>
+                  <p className="text-[10px] font-mono text-ink-muted">Live identity &amp; verification refinement</p>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex items-center gap-2">
-                  <label className="text-[10px] font-mono text-slate-500 uppercase">Status:</label>
+                  <label className="text-[10px] font-mono text-ink-muted uppercase">Status:</label>
                   <select
                     value={statusFilter}
                     onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-                    className="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-[10px] font-mono text-gold-400 uppercase tracking-widest focus:outline-none focus:border-gold-500/50 transition-all outline-none"
+                    className="bg-surface/65 border border-border rounded-lg px-3 py-2 text-[10px] font-mono text-gold-400 uppercase tracking-widest focus:outline-none focus:border-border-hover transition-all outline-none"
                   >
                     <option value="ALL">ALL_TARGETS</option>
                     <option value="WITH_LEADS">WITH_NAMED_LEADS</option>
@@ -1834,11 +1834,11 @@ const LeadFinder = () => {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <label className="text-[10px] font-mono text-slate-500 uppercase">Protocol:</label>
+                  <label className="text-[10px] font-mono text-ink-muted uppercase">Protocol:</label>
                   <select 
                     value={roleFilter}
                     onChange={(e) => setRoleFilter(e.target.value)}
-                    className="bg-black/40 border border-white/10 rounded-lg px-4 py-2 text-[10px] font-mono text-gold-400 uppercase tracking-widest focus:outline-none focus:border-gold-500/50 transition-all custom-scrollbar outline-none"
+                    className="bg-surface/65 border border-border rounded-lg px-4 py-2 text-[10px] font-mono text-gold-400 uppercase tracking-widest focus:outline-none focus:border-border-hover transition-all custom-scrollbar outline-none"
                   >
                     <option value="ALL_PROTOCOLS">ALL_PROTOCOLS</option>
                     {availableRoles.map(role => (
@@ -1878,13 +1878,13 @@ const LeadFinder = () => {
                   animate={{ opacity: 1, y: 0 }}
                   className="glass-panel p-6"
                 >
-                  <div className="flex justify-between items-start mb-4 pb-4 border-b border-white/5 gap-4">
+                  <div className="flex justify-between items-start mb-4 pb-4 border-b border-border gap-4">
                     <div>
-                      <h2 className="text-xl font-light text-white tracking-tight flex items-center gap-3 flex-wrap">
+                      <h2 className="text-xl font-light text-ink tracking-tight flex items-center gap-3 flex-wrap">
                         {result.companyName}
                         {result.companyIntel?.brandName &&
                           result.companyIntel.brandName.toLowerCase() !== result.companyName.toLowerCase() && (
-                            <span className="text-xs font-mono text-slate-400 font-normal">
+                            <span className="text-xs font-mono text-ink-secondary font-normal">
                               ({result.companyIntel.brandName})
                             </span>
                           )}
@@ -1892,23 +1892,23 @@ const LeadFinder = () => {
                           TARGET_{resIdx + 1}
                         </span>
                         {result.companyIntel?.verificationStage === 'SITE_AND_LINKEDIN_VERIFIED' && (
-                          <span className="text-[8px] font-mono bg-emerald-500/10 text-emerald-300 px-2 py-0.5 rounded border border-emerald-500/25 uppercase tracking-widest leading-none inline-flex items-center gap-1">
+                          <span className="text-[8px] font-mono bg-success/10 text-success px-2 py-0.5 rounded border border-success/25 uppercase tracking-widest leading-none inline-flex items-center gap-1">
                             <CheckCircle2 className="w-2.5 h-2.5" />
                             Verified
                           </span>
                         )}
                         {result.companyIntel?.verificationStage === 'SITE_VERIFIED_ROLES_MISSING' && (
-                          <span className="text-[8px] font-mono bg-amber-500/10 text-amber-300 px-2 py-0.5 rounded border border-amber-500/25 uppercase tracking-widest leading-none">
+                          <span className="text-[8px] font-mono bg-warning/10 text-warning px-2 py-0.5 rounded border border-warning/25 uppercase tracking-widest leading-none">
                             Site Verified · Roles Pending
                           </span>
                         )}
                         {result.companyIntel?.secondPassExecuted && (
-                          <span className="text-[8px] font-mono bg-sky-500/10 text-sky-300 px-2 py-0.5 rounded border border-sky-500/25 uppercase tracking-widest leading-none">
+                          <span className="text-[8px] font-mono bg-info/10 text-info px-2 py-0.5 rounded border border-info/25 uppercase tracking-widest leading-none">
                             2nd Pass Checked
                           </span>
                         )}
                       </h2>
-                      <div className="text-[10px] text-slate-500 mt-1.5 uppercase tracking-widest font-bold flex items-center gap-3 flex-wrap">
+                      <div className="text-[10px] text-ink-muted mt-1.5 uppercase tracking-widest font-bold flex items-center gap-3 flex-wrap">
                         <span className="inline-flex items-center gap-1.5">
                           Domain:{' '}
                           {result.domain ? (
@@ -1922,7 +1922,7 @@ const LeadFinder = () => {
                               <ExternalLink className="w-2.5 h-2.5" />
                             </a>
                           ) : (
-                            <span className="text-slate-500 italic">Not Verified</span>
+                            <span className="text-ink-muted italic">Not Verified</span>
                           )}
                         </span>
                         {result.companyIntel?.redirectedDomain &&
@@ -1931,30 +1931,30 @@ const LeadFinder = () => {
                               href={`https://${result.companyIntel.redirectedDomain.replace(/^https?:\/\//i, '')}`}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-[9px] font-mono lowercase px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-amber-300 hover:bg-amber-500/20 inline-flex items-center gap-1"
+                              className="text-[9px] font-mono lowercase px-2 py-0.5 rounded bg-warning/10 border border-warning/25 text-warning hover:bg-warning/20 inline-flex items-center gap-1"
                             >
                               Redirects → {result.companyIntel.redirectedDomain}
                               <ExternalLink className="w-2.5 h-2.5" />
                             </a>
                           )}
                         {result.companyIntel?.industry && (
-                          <span className="text-[9px] font-mono normal-case px-2 py-0.5 rounded bg-white/5 border border-white/10 text-slate-300 inline-flex items-center gap-1">
+                          <span className="text-[9px] font-mono normal-case px-2 py-0.5 rounded bg-surface-elev-2/40 border border-border text-ink-secondary inline-flex items-center gap-1">
                             <Briefcase className="w-2.5 h-2.5 text-gold-400" />
                             {result.companyIntel.industry}
                           </span>
                         )}
                       </div>
                       {result.companyIntel?.rolesMissing && result.companyIntel.rolesMissing.length > 0 && (
-                        <p className="text-[10px] font-mono text-amber-300/80 mt-1.5">
+                        <p className="text-[10px] font-mono text-warning mt-1.5">
                           Missing target roles: {result.companyIntel.rolesMissing.join(', ')}
                         </p>
                       )}
                       {result.statusDetail && filteredLeads.length > 0 && (
-                        <p className="text-[10px] font-mono text-slate-400 mt-1">{result.statusDetail}</p>
+                        <p className="text-[10px] font-mono text-ink-secondary mt-1">{result.statusDetail}</p>
                       )}
                     </div>
                     <div className="text-right shrink-0">
-                       <span className="text-[9px] font-mono text-gold-500/60 uppercase">Found: {filteredLeads.length}</span>
+                       <span className="text-[9px] font-mono text-gold-400/90 uppercase">Found: {filteredLeads.length}</span>
                     </div>
                   </div>
 
@@ -1966,22 +1966,22 @@ const LeadFinder = () => {
                     result.companyIntel.linkedinCompanyUrl ||
                     result.companyIntel.socialLinks.length > 0
                   ) && (
-                    <div className="mb-5 p-3.5 rounded-xl bg-black/30 border border-white/5 flex flex-wrap gap-x-6 gap-y-2 text-[11px] font-mono">
+                    <div className="mb-5 p-3.5 rounded-xl bg-surface/45 border border-border flex flex-wrap gap-x-6 gap-y-2 text-[11px] font-mono">
                       {result.companyIntel.emails.length > 0 && (
-                        <div className="flex items-center gap-2 text-emerald-300">
-                          <Mail className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <div className="flex items-center gap-2 text-success">
+                          <Mail className="w-3.5 h-3.5 text-success shrink-0" />
                           <span>{result.companyIntel.emails.join(' · ')}</span>
                         </div>
                       )}
                       {result.companyIntel.phones.length > 0 && (
-                        <div className="flex items-center gap-2 text-slate-300">
+                        <div className="flex items-center gap-2 text-ink-secondary">
                           <Phone className="w-3.5 h-3.5 text-gold-400 shrink-0" />
                           <span>{result.companyIntel.phones.join(' · ')}</span>
                         </div>
                       )}
                       {result.companyIntel.location && (
-                        <div className="flex items-center gap-2 text-slate-400">
-                          <MapPin className="w-3.5 h-3.5 text-gold-500/70 shrink-0" />
+                        <div className="flex items-center gap-2 text-ink-secondary">
+                          <MapPin className="w-3.5 h-3.5 text-gold-400/80 shrink-0" />
                           <span>{result.companyIntel.location}</span>
                         </div>
                       )}
@@ -1992,7 +1992,7 @@ const LeadFinder = () => {
                               href={sanitizeExternalUrl(result.companyIntel.linkedinCompanyUrl)!}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="px-2 py-0.5 rounded bg-sky-500/10 border border-sky-500/30 text-[10px] text-sky-300 hover:bg-sky-500/20 transition-colors inline-flex items-center gap-1"
+                              className="px-2 py-0.5 rounded bg-info/10 border border-info/30 text-[10px] text-info hover:bg-info/20 transition-colors inline-flex items-center gap-1"
                             >
                               LinkedIn Company
                               <ExternalLink className="w-2.5 h-2.5" />
@@ -2014,7 +2014,7 @@ const LeadFinder = () => {
                                 href={safeSocial}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] text-gold-300 hover:border-gold-500/40 transition-colors"
+                                className="px-2 py-0.5 rounded bg-surface-elev-2/40 border border-border text-[10px] text-gold-300 hover:border-border-hover transition-colors"
                               >
                                 {label}
                               </a>
@@ -2030,22 +2030,22 @@ const LeadFinder = () => {
                       <LeadCard key={i} lead={lead} />
                     ))}
                     {filteredLeads.length === 0 && (
-                      <div className="col-span-full py-6 px-4 text-center text-slate-400 font-mono text-[11px] bg-white/[0.02] rounded-xl border border-white/5">
+                      <div className="col-span-full py-6 px-4 text-center text-ink-secondary font-mono text-[11px] bg-surface-elev-2/25 rounded-xl border border-border">
                         {result.statusDetail || "No verified decision-maker profiles found for selected protocols."}
                       </div>
                     )}
                   </div>
 
                   {result.companyIntel?.groundingSources && result.companyIntel.groundingSources.length > 0 && (
-                    <div className="mt-5 pt-3 border-t border-white/5 flex flex-wrap items-center gap-2">
-                      <span className="text-[9px] font-mono uppercase tracking-widest text-slate-500">Web Sources:</span>
+                    <div className="mt-5 pt-3 border-t border-border flex flex-wrap items-center gap-2">
+                      <span className="text-[9px] font-mono uppercase tracking-widest text-ink-muted">Web Sources:</span>
                       {result.companyIntel.groundingSources.slice(0, 4).map((src, idx) => (
                         <a
                           key={idx}
                           href={src.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-[10px] font-mono text-gold-400/80 hover:text-gold-300 underline truncate max-w-[220px]"
+                          className="text-[10px] font-mono text-gold-400/90 hover:text-gold-300 underline truncate max-w-[220px]"
                           title={src.title}
                         >
                           {src.title}
@@ -2057,22 +2057,22 @@ const LeadFinder = () => {
               );
             })
           ) : !loading && (
-            <div className="glass-panel p-10 min-h-[420px] flex flex-col items-center justify-center text-center border border-white/10">
+            <div className="glass-panel p-10 min-h-[420px] flex flex-col items-center justify-center text-center border border-border">
               <div className="w-14 h-14 rounded-2xl border border-gold-400/25 bg-gold-500/10 flex items-center justify-center mb-4">
                 <Globe className="w-7 h-7 text-gold-400" />
               </div>
-              <h3 className="text-base font-semibold text-white">
+              <h3 className="text-base font-semibold text-ink">
                 {discoveryMode === 'speakers' ? 'Ready for Speaker Discovery' : 'Ready for Lead Discovery'}
               </h3>
-              <p className="text-xs text-slate-400 max-w-md mt-2 leading-relaxed">
+              <p className="text-xs text-ink-secondary max-w-md mt-2 leading-relaxed">
                 {discoveryMode === 'speakers'
                   ? 'Paste speaker names (optionally with company or event hint) on the left to discover verified emails and LinkedIn profiles.'
                   : 'Enter company names or domains (or import a CSV/XLSX list) on the left. Results include verified contacts, MX status, and one-click Excel/CSV export.'}
               </p>
-              <div className="mt-6 flex flex-wrap justify-center gap-2 text-[10px] font-mono text-slate-300">
-                <span className="px-2.5 py-1 rounded-lg border border-white/10 bg-white/[0.03]">1. Paste targets</span>
-                <span className="px-2.5 py-1 rounded-lg border border-white/10 bg-white/[0.03]">2. Set decision-maker roles</span>
-                <span className="px-2.5 py-1 rounded-lg border border-white/10 bg-white/[0.03]">3. Run &amp; export Valid Only</span>
+              <div className="mt-6 flex flex-wrap justify-center gap-2 text-[10px] font-mono text-ink-secondary">
+                <span className="px-2.5 py-1 rounded-lg border border-border bg-surface-elev-2/35">1. Paste targets</span>
+                <span className="px-2.5 py-1 rounded-lg border border-border bg-surface-elev-2/35">2. Set decision-maker roles</span>
+                <span className="px-2.5 py-1 rounded-lg border border-border bg-surface-elev-2/35">3. Run &amp; export Valid Only</span>
               </div>
             </div>
           )}
@@ -2093,16 +2093,16 @@ const LeadFinder = () => {
 
         {/* Console-style summary at top of results if multiple */}
         {results.length > 0 && (
-          <div className="bg-black/60 border border-white/10 rounded-2xl overflow-hidden mt-8">
-            <div className="flex items-center px-4 py-2 border-b border-white/10 justify-between bg-white/[0.02]">
-              <span className="text-[10px] font-mono text-emerald-400 uppercase tracking-widest flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+          <div className="bg-surface/75 border border-border rounded-2xl overflow-hidden mt-8">
+            <div className="flex items-center px-4 py-2 border-b border-border justify-between bg-surface-elev-2/25">
+              <span className="text-[10px] font-mono text-success uppercase tracking-widest flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse"></span>
                 Aggregate Data stream
               </span>
               <div className="flex items-center gap-2">
                 <button
                   onClick={downloadAggregateCSV}
-                  className="flex items-center gap-1.5 px-3 py-1 rounded bg-emerald-500/10 border border-emerald-500/20 text-[9px] font-mono font-bold uppercase tracking-wider text-emerald-400 hover:bg-emerald-500/20 hover:border-emerald-500/40 transition-all cursor-pointer"
+                  className="flex items-center gap-1.5 px-3 py-1 rounded bg-success/10 border border-success/25 text-[9px] font-mono font-bold uppercase tracking-wider text-success hover:bg-success/20 hover:border-success/40 transition-all cursor-pointer"
                   title="Download as structured CSV"
                 >
                   <FileSpreadsheet className="w-3 h-3" />
@@ -2118,7 +2118,7 @@ const LeadFinder = () => {
                 </button>
                 <button
                   onClick={downloadValidOnlyCSV}
-                  className="flex items-center gap-1.5 px-3 py-1 rounded bg-blue-500/10 border border-blue-500/20 text-[9px] font-mono font-bold uppercase tracking-wider text-blue-400 hover:bg-blue-500/20 hover:border-blue-500/40 transition-all cursor-pointer"
+                  className="flex items-center gap-1.5 px-3 py-1 rounded bg-info/10 border border-info/25 text-[9px] font-mono font-bold uppercase tracking-wider text-info hover:bg-info/20 hover:border-info/40 transition-all cursor-pointer"
                   title="Download only VALID and MX_OK leads as CSV"
                 >
                   <Mail className="w-3 h-3" />
@@ -2423,10 +2423,10 @@ export default function App() {
   const isOfficePath = Boolean(pathSection || subdomainSection) || window.location.pathname.replace(/\/+$/, '') === OFFICE_ROUTE;
 
   return (
-    <div className="min-h-screen relative overflow-x-hidden font-sans selection:bg-gold-500/30 selection:text-white">
+    <div className="min-h-screen relative overflow-x-hidden font-sans selection:bg-gold-500/30 selection:text-ink">
       {/* Immersive Atmosphere Blobs */}
       <div className="fixed top-[-10%] left-[-10%] w-[40%] h-[40%] bg-gold-900/20 rounded-full blur-[140px] pointer-events-none animate-pulse" />
-      <div className="fixed bottom-[-5%] right-[-5%] w-[30%] h-[30%] bg-gold-900/15 rounded-full blur-[100px] pointer-events-none" />
+      <div className="fixed bottom-[-5%] right-[-5%] w-[30%] h-[30%] bg-brand-teal/10 rounded-full blur-[100px] pointer-events-none" />
       <div className="fixed top-[40%] right-[10%] w-[20%] h-[20%] bg-gold-500/5 rounded-full blur-[120px] pointer-events-none" />
 
       {/* Public root route: clean, no Sidebar, no admin/agent chrome */}
@@ -2434,20 +2434,20 @@ export default function App() {
         <>
           <main className="pt-24 pb-20 px-8 max-w-screen-2xl mx-auto min-h-screen">
             <div className="text-center py-32">
-              <div className="inline-flex items-center gap-2 rounded-full bg-white/5 px-4 py-1.5 border border-white/10 mb-6">
-                <span className="w-2 h-2 rounded-full bg-gold-500 animate-pulse" />
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Public Gateway</span>
+              <div className="inline-flex items-center gap-2 rounded-full bg-surface-elev-2/50 px-4 py-1.5 border border-border mb-6">
+                <span className="w-2 h-2 rounded-full bg-gold-400 animate-pulse" />
+                <span className="text-[10px] font-bold text-ink-secondary uppercase tracking-widest">Public Gateway</span>
               </div>
-              <h1 className="text-5xl md:text-6xl font-bold text-white tracking-tight mb-6">
+              <h1 className="text-5xl md:text-6xl font-bold text-ink tracking-tight mb-6">
                 LeadGen <span className="text-gold-400 italic">Pro</span>
               </h1>
-              <p className="text-lg text-slate-400 max-w-2xl mx-auto mb-10 leading-relaxed">
+              <p className="text-lg text-ink-secondary max-w-2xl mx-auto mb-10 leading-relaxed">
                 Enterprise-grade lead generation agent with AI search grounding and brand architecture intelligence.
               </p>
               <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
                 <a
                   href={OFFICE_ROUTE}
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-gold-500 text-black font-bold rounded-lg text-sm tracking-wide hover:bg-gold-400 transition-colors"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-gold-400 text-surface font-bold rounded-lg text-sm tracking-wide hover:bg-gold-300 transition-colors"
                 >
                   <LockKeyhole size={16} /> Admin access
                 </a>
@@ -2461,21 +2461,21 @@ export default function App() {
         <main className="pt-20 px-8 max-w-screen-2xl mx-auto min-h-screen flex items-center justify-center">
           <div className="text-center">
             <Activity className="h-8 w-8 animate-spin text-gold-400 mb-3" />
-            <p className="text-slate-400 text-sm">Verifying administrator session…</p>
+            <p className="text-ink-secondary text-sm">Verifying administrator session…</p>
           </div>
         </main>
       )}
       {isOfficePath && officeAuthChecked && !officeAuthed && (
-        <section className="fixed inset-0 z-50 flex items-center justify-center bg-[#0a0800]/90 backdrop-blur-sm">
-          <div className="w-full max-w-sm p-6 rounded-lg border border-white/10 bg-[#0a0800]/60 text-center shadow-2xl">
+        <section className="fixed inset-0 z-50 flex items-center justify-center bg-surface/90 backdrop-blur-sm">
+          <div className="w-full max-w-sm p-6 rounded-lg border border-border bg-surface-elev/85 text-center shadow-2xl">
             <div className="office-auth-mark"><LockKeyhole size={24} /></div>
-            <h2 className="mt-4 text-xl font-bold text-white tracking-widest">Admin <em className="text-gold-400">access</em></h2>
-            <p className="text-slate-400 text-sm mb-6">Sign in to enter the Digital Office. This workspace is private.</p>
+            <h2 className="mt-4 text-xl font-bold text-ink tracking-widest">Admin <em className="text-gold-400">access</em></h2>
+            <p className="text-ink-secondary text-sm mb-6">Sign in to enter the Digital Office. This workspace is private.</p>
             <form className="space-y-3" onSubmit={handleOfficeLogin}>
-              <label className="text-[10px] uppercase tracking-wider text-slate-400 font-bold flex flex-col gap-1">
+              <label className="text-[10px] uppercase tracking-wider text-ink-secondary font-bold flex flex-col gap-1">
                 <span>Username</span>
                 <input
-                  className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-gold-500"
+                  className="w-full px-3 py-2 bg-surface-elev-2/50 border border-border rounded text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-gold-400"
                   autoComplete="off"
                   required
                   maxLength={128}
@@ -2484,10 +2484,10 @@ export default function App() {
                   placeholder="Office username"
                 />
               </label>
-              <label className="text-[10px] uppercase tracking-wider text-slate-400 font-bold flex flex-col gap-1">
+              <label className="text-[10px] uppercase tracking-wider text-ink-secondary font-bold flex flex-col gap-1">
                 <span>Password</span>
                 <input
-                  className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-gold-500"
+                  className="w-full px-3 py-2 bg-surface-elev-2/50 border border-border rounded text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-gold-400"
                   type="password"
                   autoComplete="new-password"
                   required
@@ -2497,10 +2497,10 @@ export default function App() {
                   placeholder="Your password"
                 />
               </label>
-              {officeLoginError && <div className="text-[11px] text-red-400 mb-2">{officeLoginError}</div>}
+              {officeLoginError && <div className="text-[11px] text-danger mb-2">{officeLoginError}</div>}
               <button
                 type="submit"
-                className="w-full px-4 py-2 bg-gold-500 text-black font-bold rounded hover:bg-gold-400 disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+                className="w-full px-4 py-2 bg-gold-400 text-surface font-bold rounded hover:bg-gold-300 disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
                 disabled={officeLoginBusy}
               >
                 {officeLoginBusy ? (
@@ -2513,7 +2513,7 @@ export default function App() {
                   </>
                 )}
               </button>
-              <div className="text-[10px] text-slate-500 mt-2">Session encrypted · Private access only</div>
+              <div className="text-[10px] text-ink-muted mt-2">Session encrypted · Private access only</div>
             </form>
           </div>
         </section>
@@ -2522,26 +2522,26 @@ export default function App() {
       {isOfficePath && officeAuthed && (
         <>
           {/* Top Navigation Rail (Immersive Branding) */}
-          <nav className="fixed top-0 left-0 w-full h-20 px-5 sm:px-8 flex justify-between items-center z-50 bg-[#0a0800]/85 backdrop-blur-xl border-b border-white/10">
+          <nav className="fixed top-0 left-0 w-full h-20 px-5 sm:px-8 flex justify-between items-center z-50 bg-surface-elev/85 backdrop-blur-xl border-b border-border">
             <div className="flex items-center gap-4">
               <button
                 type="button"
                 onClick={() => setSidebarOpen((prev) => !prev)}
-                className="h-10 w-10 rounded-xl border border-white/10 bg-white/5 flex items-center justify-center text-slate-200 hover:text-gold-400 hover:border-gold-400/40 hover:bg-gold-500/10 transition-colors"
+                className="h-10 w-10 rounded-xl border border-border bg-surface-elev-2/50 flex items-center justify-center text-ink-secondary hover:text-gold-400 hover:border-border-hover hover:bg-gold-500/10 transition-colors"
                 title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
                 aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
               >
                 {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
               </button>
-              <div className="h-10 w-10 bg-gradient-to-br from-gold-400 to-amber-600 rounded-xl flex items-center justify-center shadow-[0_0_25px_rgba(212,175,55,0.3)]">
-                <Activity className="w-6 h-6 text-white" />
+              <div className="h-10 w-10 bg-gradient-to-br from-gold-300 to-gold-600 rounded-xl flex items-center justify-center shadow-[0_0_25px_color-mix(in_srgb,var(--color-brand-gold)_30%,transparent)]">
+                <Activity className="w-6 h-6 text-surface" />
               </div>
               <div>
-                <h1 className="text-lg sm:text-xl font-bold text-white tracking-widest uppercase flex items-baseline gap-1">
+                <h1 className="text-lg sm:text-xl font-bold text-ink tracking-widest uppercase flex items-baseline gap-1">
                   LeadGen <span className="text-gold-400 text-sm italic font-light tracking-[0.2em] relative top-[-2px]">Pro</span>
                 </h1>
-                <div className="flex items-center gap-2 text-[9px] uppercase tracking-[0.25em] text-slate-400 font-bold">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+                <div className="flex items-center gap-2 text-[9px] uppercase tracking-[0.25em] text-ink-secondary font-bold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-success shadow-[0_0_8px_var(--color-success)]" />
                   {(() => {
                     const displaySub = Object.entries(SUBDOMAIN_SECTION_MAP).find(([, sec]) => sec === activeSection)?.[0];
                     return displaySub ? `${displaySub}.qgstore.shop` : 'qgstore.shop';
@@ -2551,13 +2551,13 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-3">
-              <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl border border-white/10 bg-white/[0.04]">
-                <ShieldCheck className={cn('w-4 h-4', officeRole === 'super_admin' ? 'text-gold-400' : 'text-cyan-400')} />
-                <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-white">
+              <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl border border-border bg-surface-elev-2/45">
+                <ShieldCheck className={cn('w-4 h-4', officeRole === 'super_admin' ? 'text-gold-400' : 'text-section-radar')} />
+                <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-ink">
                   {officeRole === 'super_admin' ? 'Super Admin' : officeRole || 'Member'}
                 </span>
                 {(officeUserEmail || officeUserName) && (
-                  <span className="text-[10px] text-slate-400 font-mono uppercase tracking-wider opacity-80">· {officeUserEmail || officeUserName}</span>
+                  <span className="text-[10px] text-ink-secondary font-mono uppercase tracking-wider opacity-80">· {officeUserEmail || officeUserName}</span>
                 )}
               </div>
               <button
@@ -2567,8 +2567,8 @@ export default function App() {
                 className={cn(
                   'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-[11px] font-mono font-bold uppercase tracking-wider transition-colors cursor-pointer',
                   screenSharingAdmin
-                    ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-300 animate-pulse'
-                    : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-gold-400/40 hover:text-gold-300',
+                    ? 'border-success/50 bg-success/20 text-success animate-pulse'
+                    : 'border-border bg-surface-elev-2/45 text-ink-secondary hover:border-border-hover hover:text-gold-300',
                 )}
               >
                 <Monitor className="w-3.5 h-3.5" />
@@ -2577,7 +2577,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => void handleOfficeLogout()}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 hover:text-white text-xs font-mono font-bold uppercase tracking-wider transition-colors"
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-danger/30 bg-danger/10 text-danger hover:bg-danger/20 hover:text-ink text-xs font-mono font-bold uppercase tracking-wider transition-colors"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>Sign Out</span>
@@ -2606,10 +2606,10 @@ export default function App() {
               )}
             >
               {!pathAuthorized ? (
-                <div className="max-w-md mx-auto mt-20 p-6 rounded-2xl border border-rose-500/30 bg-rose-500/10 text-center">
-                  <LockKeyhole className="w-8 h-8 text-rose-400 mx-auto mb-3" />
-                  <h2 className="text-lg font-bold text-white">Access Restricted</h2>
-                  <p className="text-xs text-slate-300 mt-2">
+                <div className="max-w-md mx-auto mt-20 p-6 rounded-2xl border border-danger/30 bg-danger/10 text-center">
+                  <LockKeyhole className="w-8 h-8 text-danger mx-auto mb-3" />
+                  <h2 className="text-lg font-bold text-ink">Access Restricted</h2>
+                  <p className="text-xs text-ink-secondary mt-2">
                     Your account role does not have permission to open this workspace module.
                   </p>
                 </div>
@@ -2640,32 +2640,32 @@ export default function App() {
       {isOfficePath && officeAuthed && (
         <>
           {/* Bottom Status Ticker (Immersive Theme) */}
-          <footer className="fixed bottom-0 left-0 w-full px-8 py-4 bg-black/60 backdrop-blur-2xl border-t border-white/5 flex justify-between items-center z-50">
+          <footer className="fixed bottom-0 left-0 w-full px-8 py-4 bg-surface/80 backdrop-blur-2xl border-t border-border flex justify-between items-center z-50">
         <div className="flex gap-10">
           <div className="flex items-center gap-3">
-             <div className="w-1.5 h-1.5 bg-gold-400 rounded-full shadow-[0_0_8px_cyan]" />
+             <div className="w-1.5 h-1.5 bg-gold-400 rounded-full shadow-[0_0_8px_var(--color-gold-400)]" />
              <div className="flex flex-col">
-               <span className="text-[8px] uppercase tracking-widest text-slate-500 font-bold font-mono">Telemetry_Latency</span>
-               <span className="text-[10px] text-white font-mono">42ms_Synchronized</span>
+               <span className="text-[8px] uppercase tracking-widest text-ink-muted font-bold font-mono">Telemetry_Latency</span>
+               <span className="text-[10px] text-ink font-mono">42ms_Synchronized</span>
              </div>
           </div>
           <div className="flex items-center gap-3">
-             <div className="w-1.5 h-1.5 bg-emerald-400 rounded-full shadow-[0_0_8px_#10b981]" />
+             <div className="w-1.5 h-1.5 bg-success rounded-full shadow-[0_0_8px_var(--color-success)]" />
              <div className="flex flex-col">
-               <span className="text-[8px] uppercase tracking-widest text-slate-500 font-bold font-mono">Protocol_Encryption</span>
-               <span className="text-[10px] text-white font-mono">AES-256_RSA_Bit</span>
+               <span className="text-[8px] uppercase tracking-widest text-ink-muted font-bold font-mono">Protocol_Encryption</span>
+               <span className="text-[10px] text-ink font-mono">AES-256_RSA_Bit</span>
              </div>
           </div>
           <div className="hidden md:flex items-center gap-3">
-             <Activity className="w-3 h-3 text-slate-600" />
+             <Activity className="w-3 h-3 text-ink-muted" />
              <div className="flex flex-col">
-               <span className="text-[8px] uppercase tracking-widest text-slate-500 font-bold font-mono">Search_Grounding</span>
-               <span className="text-[10px] text-white font-mono uppercase italic tracking-tighter">Verified</span>
+               <span className="text-[8px] uppercase tracking-widest text-ink-muted font-bold font-mono">Search_Grounding</span>
+               <span className="text-[10px] text-ink font-mono uppercase italic tracking-tighter">Verified</span>
              </div>
           </div>
         </div>
 
-        <div className="text-[9px] font-mono text-slate-500 uppercase tracking-widest font-bold opacity-30 select-none">
+        <div className="text-[9px] font-mono text-ink-muted uppercase tracking-widest font-bold opacity-60 select-none">
           Secure_Command_Shell_01 // Sess_ID: AI_LGEN_884P
         </div>
           </footer>
