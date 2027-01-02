@@ -9,7 +9,10 @@ import {
   PanelLeftClose,
   ExternalLink,
 } from 'lucide-react';
+import { motion, MotionConfig } from 'motion/react';
 import { cn } from '../lib/utils';
+import { SPRING, listVariants, itemVariants } from '../lib/motion';
+import AnimatedNumber from './AnimatedNumber';
 
 export type SectionId =
   | 'digitaloffice'
@@ -206,7 +209,7 @@ export default function Sidebar({
   );
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       {open && (
         <div
           className="fixed inset-0 top-20 z-30 bg-black/60 backdrop-blur-sm lg:hidden"
@@ -218,17 +221,17 @@ export default function Sidebar({
       <aside
         aria-label="Workspace navigation"
         className={cn(
-          'fixed top-20 bottom-12 left-0 z-40 w-72 flex flex-col border-r border-white/10 bg-[#0b0904]/95 backdrop-blur-2xl shadow-[12px_0_40px_rgba(0,0,0,0.65)] transition-transform duration-300 ease-out',
+          'fixed top-20 bottom-12 left-0 z-40 w-72 flex flex-col border-r border-slate-400/15 bg-[#09101f]/95 backdrop-blur-2xl shadow-[12px_0_40px_rgba(2,6,23,0.72)] transition-transform duration-300 ease-out',
           open ? 'translate-x-0' : '-translate-x-full pointer-events-none',
         )}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-gradient-to-r from-amber-500/10 via-transparent to-transparent">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-400/15 bg-gradient-to-r from-teal-500/10 via-amber-500/5 to-transparent">
           <div className="flex flex-col">
             <span className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-gold-400">
               Navigation Deck
             </span>
             <span className="text-[10px] text-slate-400 font-mono">
-              {visibleSections.length} Active Modules
+              <AnimatedNumber value={visibleSections.length} /> Active Modules
             </span>
           </div>
           <button
@@ -254,25 +257,41 @@ export default function Sidebar({
                 </span>
                 <span className="h-px flex-1 ml-3 bg-white/10" />
               </div>
-              <div className="space-y-1.5">
+              <motion.div
+                className="space-y-1.5"
+                variants={listVariants}
+                initial="hidden"
+                animate="show"
+              >
                 {group.items.map((section) => {
                   const isActive = active === section.id;
                   const Icon = section.icon;
                   return (
-                    <button
+                    <motion.button
                       key={section.id}
+                      variants={itemVariants}
+                      whileHover={{ x: 3 }}
+                      whileTap={{ scale: 0.97 }}
+                      transition={SPRING.snappy}
                       type="button"
                       onClick={(event) => handleSectionSelect(section, event)}
                       className={cn(
                         'group relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left border transition-all duration-200',
                         isActive
-                          ? cn(section.activeBg, section.activeBorder, 'text-white shadow-lg')
+                          ? cn(section.activeBorder, 'text-white shadow-lg')
                           : 'bg-white/[0.02] border-transparent text-slate-300 hover:bg-white/[0.06] hover:border-white/10 hover:text-white',
                       )}
                     >
+                      {isActive && (
+                        <motion.span
+                          layoutId="sidebar-active-pill"
+                          transition={SPRING.smooth}
+                          className={cn('absolute inset-0 rounded-xl', section.activeBg)}
+                        />
+                      )}
                       <span
                         className={cn(
-                          'w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition-colors',
+                          'relative w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition-colors',
                           isActive
                             ? 'bg-black/50 border-white/15'
                             : 'bg-black/30 border-white/5 group-hover:border-white/15',
@@ -280,7 +299,7 @@ export default function Sidebar({
                       >
                         <Icon className={cn('w-4 h-4', section.iconColor)} />
                       </span>
-                      <div className="min-w-0 flex-1">
+                      <div className="relative min-w-0 flex-1">
                         <div className="text-[11px] font-mono font-bold uppercase tracking-wide truncate">
                           {section.label}
                         </div>
@@ -302,17 +321,22 @@ export default function Sidebar({
                             openSectionInNewTab(section);
                           }
                         }}
-                        className="p-1 rounded-md text-slate-500 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-gold-300 hover:bg-white/10 transition-all shrink-0"
+                        className="relative p-1 rounded-md text-slate-500 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-gold-300 hover:bg-white/10 transition-all shrink-0"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                       </span>
                       {isActive && (
-                        <span className={cn('w-2 h-2 rounded-full shrink-0', section.dotColor)} />
+                        <motion.span
+                          initial={{ scale: 0 }}
+                          animate={{ scale: 1 }}
+                          transition={SPRING.snappy}
+                          className={cn('relative w-2 h-2 rounded-full shrink-0', section.dotColor)}
+                        />
                       )}
-                    </button>
+                    </motion.button>
                   );
                 })}
-              </div>
+              </motion.div>
             </div>
           ))}
 
@@ -355,6 +379,6 @@ export default function Sidebar({
           </span>
         </div>
       </aside>
-    </>
+    </MotionConfig>
   );
 }

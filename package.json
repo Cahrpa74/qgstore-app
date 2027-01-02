@@ -15,9 +15,11 @@
   },
   "dependencies": {
     "@google/genai": "^3.3.0",
+    "@number-flow/react": "^0.6.2",
     "@supabase/supabase-js": "^2.119.2",
     "@tailwindcss/vite": "^4.1.14",
     "@vitejs/plugin-react": "^5.0.4",
+    "bezier-easing": "^3.2.0",
     "clsx": "^2.1.1",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
@@ -46,5 +48,5 @@
   "resolutions": {
     "esbuild": ">=0.28.1",
     "qs": "6.17.1"
-}
+  }
 }
